@@ -13,7 +13,7 @@ import { LedgerProvider, useLedger } from './lib/store';
 type Tab = 'bills' | 'splits' | 'analysis';
 
 function LedgerShell() {
-  const { mode, loading, error, clearError, user, groups, activeGroupId, setActiveGroupId } =
+  const { mode, loading, toast, dismissToast, user, groups, activeGroupId, setActiveGroupId } =
     useLedger();
   const [tab, setTab] = useState<Tab>('bills');
   const [billModalOpen, setBillModalOpen] = useState(false);
@@ -120,26 +120,13 @@ function LedgerShell() {
 
       {/* Main Content */}
       <main className="max-w-3xl mx-auto px-4 pt-5 space-y-4">
-        {error && (
-          <div className="flex items-center justify-between gap-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5">
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={clearError}
-              className="p-1 rounded hover:bg-rose-100 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
         {tab === 'bills' && <BillsView onEditBill={openEditBill} />}
         {tab === 'splits' && <SplitsView />}
         {tab === 'analysis' && <AnalysisView />}
       </main>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white/90 backdrop-blur-md border-t border-stone-200/80 px-6 py-2 flex items-center justify-around">
+      {/* Floating Mobile Bottom Navigation */}
+      <nav className="sm:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-4 max-w-sm mx-auto z-30 bg-white/90 backdrop-blur-md border border-stone-200/80 rounded-2xl shadow-lg shadow-stone-900/5 px-4 py-1.5 flex items-center justify-around">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -148,8 +135,8 @@ function LedgerShell() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[11px] font-medium transition cursor-pointer ${
-                active ? 'text-stone-900' : 'text-stone-400'
+              className={`flex flex-col items-center gap-0.5 px-4 py-1 rounded-xl text-[11px] font-medium transition cursor-pointer ${
+                active ? 'text-stone-900 bg-stone-100/80' : 'text-stone-400 hover:text-stone-600'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -158,6 +145,27 @@ function LedgerShell() {
           );
         })}
       </nav>
+
+      {/* Small Bottom Toast */}
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-[80] max-w-[calc(100vw-2rem)] px-3.5 py-2 rounded-full shadow-lg border text-xs font-medium flex items-center gap-2 transition-all ${
+            toast.type === 'error'
+              ? 'bg-stone-900 text-rose-200 border-stone-800'
+              : 'bg-stone-900 text-stone-50 border-stone-800'
+          }`}
+        >
+          <span className="truncate">{toast.message}</span>
+          <button
+            type="button"
+            onClick={dismissToast}
+            className="p-0.5 rounded-full hover:bg-stone-800 text-stone-400 hover:text-stone-100 shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <AddBillModal
         open={billModalOpen}

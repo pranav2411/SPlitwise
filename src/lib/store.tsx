@@ -45,11 +45,20 @@ export interface AddSettlementInput {
   note?: string;
 }
 
+export interface ToastMessage {
+  id: number;
+  message: string;
+  type: 'error' | 'success';
+}
+
 interface LedgerContextValue {
   mode: 'cloud' | 'demo';
   loading: boolean;
   error: string | null;
   clearError: () => void;
+  toast: ToastMessage | null;
+  showToast: (message: string, type?: 'error' | 'success') => void;
+  dismissToast: () => void;
   user: UserProfile | null;
   groups: Group[];
   members: GroupMember[];
@@ -95,6 +104,15 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const clearError = useCallback(() => setError(null), []);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const dismissToast = useCallback(() => setToast(null), []);
+  const showToast = useCallback((message: string, type: 'error' | 'success' = 'error') => {
+    const id = Date.now();
+    setToast({ id, message, type });
+    setTimeout(() => {
+      setToast((prev) => (prev?.id === id ? null : prev));
+    }, 4500);
+  }, []);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
   const [members, setMembers] = useState<GroupMember[]>([]);
@@ -139,7 +157,9 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
 
     const firstErr = grpRes.error || memRes.error || expRes.error || setRes.error;
     if (firstErr) {
-      setError(`Database error: ${firstErr.message}. Make sure supabase/schema.sql has been run.`);
+      const msg = `Database error: ${firstErr.message}. Make sure supabase/schema.sql has been run.`;
+      setError(msg);
+      showToast(msg, 'error');
       setLoading(false);
       return;
     }
@@ -711,6 +731,9 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         loading,
         error,
         clearError,
+        toast,
+        showToast,
+        dismissToast,
         user,
         groups,
         members,

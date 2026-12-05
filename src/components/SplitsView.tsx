@@ -25,6 +25,7 @@ export function SplitsView() {
     deleteMember,
     createGroup,
     recordSettlement,
+    showToast,
   } = useLedger();
 
   const [newMemberName, setNewMemberName] = useState('');
@@ -35,7 +36,6 @@ export function SplitsView() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [customSettleKey, setCustomSettleKey] = useState<string | null>(null);
   const [customSettleAmount, setCustomSettleAmount] = useState('');
-  const [localError, setLocalError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const currentGroup = groups.find((g) => g.id === activeGroupId) ?? groups[0];
@@ -72,7 +72,7 @@ export function SplitsView() {
       setCopiedId(id);
       setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
     } catch {
-      setLocalError('Could not copy to clipboard.');
+      showToast('Could not copy to clipboard.', 'error');
     }
   };
 
@@ -133,26 +133,24 @@ export function SplitsView() {
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentGroup || !newMemberName.trim()) return;
-    setLocalError(null);
     setBusy(true);
     try {
       await addMember(currentGroup.id, newMemberName, newMemberEmail || undefined);
       setNewMemberName('');
       setNewMemberEmail('');
     } catch (err) {
-      setLocalError(getErrorMessage(err, 'Failed to add person'));
+      showToast(getErrorMessage(err, 'Failed to add person'), 'error');
     } finally {
       setBusy(false);
     }
   };
 
   const handleRemoveMember = async (memberId: string) => {
-    setLocalError(null);
     setBusy(true);
     try {
       await deleteMember(memberId);
     } catch (err) {
-      setLocalError(getErrorMessage(err, 'Cannot remove person'));
+      showToast(getErrorMessage(err, 'Cannot remove person'), 'error');
     } finally {
       setBusy(false);
     }
@@ -161,14 +159,13 @@ export function SplitsView() {
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newGroupName.trim()) return;
-    setLocalError(null);
     setBusy(true);
     try {
       await createGroup(newGroupName);
       setNewGroupName('');
       setShowNewGroup(false);
     } catch (err) {
-      setLocalError(getErrorMessage(err, 'Failed to create group'));
+      showToast(getErrorMessage(err, 'Failed to create group'), 'error');
     } finally {
       setBusy(false);
     }
@@ -176,7 +173,6 @@ export function SplitsView() {
 
   const handleSettle = async (fromId: string, toId: string, amountCents: number) => {
     if (!currentGroup || amountCents <= 0) return;
-    setLocalError(null);
     setBusy(true);
     try {
       await recordSettlement({
@@ -189,7 +185,7 @@ export function SplitsView() {
       setCustomSettleKey(null);
       setCustomSettleAmount('');
     } catch (err) {
-      setLocalError(getErrorMessage(err, 'Failed to record settlement'));
+      showToast(getErrorMessage(err, 'Failed to record settlement'), 'error');
     } finally {
       setBusy(false);
     }
@@ -202,11 +198,6 @@ export function SplitsView() {
         <p className="text-xs text-stone-500">
           Create a group (e.g. &ldquo;Apartment&rdquo;, &ldquo;Goa Trip&rdquo;, or &ldquo;Personal&rdquo;) to start adding people and splitting bills.
         </p>
-        {localError && (
-          <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
-            {localError}
-          </div>
-        )}
         <form onSubmit={handleCreateGroup} className="flex gap-2">
           <input
             type="text"
@@ -229,11 +220,6 @@ export function SplitsView() {
 
   return (
     <div className="space-y-5">
-      {localError && (
-        <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5">
-          {localError}
-        </div>
-      )}
 
       {/* Suggested Settlements (Who owes whom) */}
       <section className="bg-white border border-stone-200/80 rounded-2xl p-5">

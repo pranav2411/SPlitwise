@@ -14,7 +14,8 @@ interface AddBillModalProps {
 }
 
 export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillModalProps) {
-  const { groups, members, activeGroupId, addExpense, updateExpense, addMember } = useLedger();
+  const { groups, members, activeGroupId, addExpense, updateExpense, addMember, showToast } =
+    useLedger();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [groupId, setGroupId] = useState(activeGroupId || groups[0]?.id || '');
@@ -48,11 +49,13 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
   const [addingFriend, setAddingFriend] = useState(false);
 
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+
+  const reportError = (msg: string) => {
+    showToast(msg, 'error');
+  };
 
   useEffect(() => {
     if (!open) return;
-    setError(null);
     setAiNote(null);
 
     if (expenseToEdit) {
@@ -171,7 +174,6 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
     if (!file) return;
     setReceiptFile(file);
     setAiNote(null);
-    setError(null);
 
     try {
       const { base64, dataUrl } = await fileToBase64(file);
@@ -200,7 +202,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
         setParsing(false);
       }
     } catch {
-      setError('Could not read the selected file.');
+      reportError('Could not read the selected file.');
     }
   };
 
@@ -208,13 +210,12 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
     const trimmed = inlineFriendName.trim();
     if (!trimmed || !groupId) return;
     setAddingFriend(true);
-    setError(null);
     try {
       const created = await addMember(groupId, trimmed);
       setSelectedMemberIds((prev) => [...prev, created.id]);
       setInlineFriendName('');
     } catch (err) {
-      setError(getErrorMessage(err, 'Could not add friend'));
+      reportError(getErrorMessage(err, 'Could not add friend'));
     } finally {
       setAddingFriend(false);
     }
@@ -228,17 +229,16 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
 
     const amountCents = toCents(amount);
-    if (!title.trim()) return setError('Please enter a bill title.');
-    if (amountCents <= 0) return setError('Please enter an amount greater than 0.');
-    if (!paidByMemberId) return setError('Please select who paid.');
+    if (!title.trim()) return reportError('Please enter a bill title.');
+    if (amountCents <= 0) return reportError('Please enter an amount greater than 0.');
+    if (!paidByMemberId) return reportError('Please select who paid.');
 
     let splits: Array<{ memberId: string; amountCents: number; percentage?: number }> = [];
 
     if (splitMode === 'equal') {
-      if (selectedMemberIds.length === 0) return setError('Select at least one person to split with.');
+      if (selectedMemberIds.length === 0) return reportError('Select at least one person to split with.');
       splits = computeEqualSplits(amountCents, selectedMemberIds);
     } else if (splitMode === 'exact') {
       splits = groupMembers
@@ -246,7 +246,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
         .filter((s) => s.amountCents > 0);
       const sum = splits.reduce((acc, s) => acc + s.amountCents, 0);
       if (Math.abs(sum - amountCents) > 1) {
-        return setError('Exact split amounts must add up to the total bill.');
+        return reportError('Exact split amounts must add up to the total bill.');
       }
     } else {
       const entries = groupMembers
@@ -257,7 +257,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
         .filter((s) => s.percentage > 0);
       const totalPct = entries.reduce((acc, s) => acc + s.percentage, 0);
       if (Math.abs(totalPct - 100) > 0.1) {
-        return setError('Percentages must add up to 100%.');
+        return reportError('Percentages must add up to 100%.');
       }
       splits = computePercentageSplits(amountCents, entries);
     }
@@ -285,7 +285,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
       }
       onClose();
     } catch (err) {
-      setError(getErrorMessage(err, 'Failed to save bill'));
+      reportError(getErrorMessage(err, 'Failed to save bill'));
     } finally {
       setSaving(false);
     }
@@ -628,12 +628,6 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
               className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-stone-50/40 focus:bg-white focus:outline-none"
             />
           </div>
-
-          {error && (
-            <p className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
-              {error}
-            </p>
-          )}
 
           <div className="pt-1 flex justify-end gap-2">
             <button
