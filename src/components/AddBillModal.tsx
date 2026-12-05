@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, Upload, X, FileText, Check, UserPlus } from 'lucide-react';
+import { Camera, Check, FileText, Image, Sparkles, UserPlus, X } from 'lucide-react';
 import { CATEGORIES, type Category, type Expense, type SplitMode } from '../types';
 import { CURRENCIES, formatCents, toCents } from '../lib/currency';
 import { fileToBase64, parseReceiptWithAI } from '../lib/receiptAi';
@@ -17,6 +17,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
   const { groups, members, activeGroupId, addExpense, updateExpense, addMember, showToast } =
     useLedger();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const [groupId, setGroupId] = useState(activeGroupId || groups[0]?.id || '');
   const groupMembers = useMemo(
@@ -322,6 +323,14 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
           {/* Receipt Upload Zone */}
           <div>
             <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+            />
+            <input
               ref={fileInputRef}
               type="file"
               accept="image/*,application/pdf"
@@ -329,23 +338,33 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
               onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
             />
             {!receiptFile && !receiptPreview ? (
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full border border-dashed border-stone-300 hover:border-stone-400 rounded-xl p-4 flex items-center justify-center gap-3 text-left transition bg-stone-50/60 hover:bg-stone-50 cursor-pointer"
-              >
-                <div className="w-9 h-9 rounded-lg bg-white border border-stone-200 flex items-center justify-center text-stone-700 shrink-0">
-                  <Upload className="w-4 h-4" />
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="border border-dashed border-stone-300 hover:border-stone-400 rounded-xl p-3.5 flex flex-col items-center justify-center gap-1.5 transition bg-stone-50/60 hover:bg-stone-50 cursor-pointer"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-white border border-stone-200 flex items-center justify-center text-stone-700">
+                      <Camera className="w-4 h-4" />
+                    </div>
+                    <span className="text-xs font-medium text-stone-800">Camera</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="border border-dashed border-stone-300 hover:border-stone-400 rounded-xl p-3.5 flex flex-col items-center justify-center gap-1.5 transition bg-stone-50/60 hover:bg-stone-50 cursor-pointer"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-white border border-stone-200 flex items-center justify-center text-stone-700">
+                      <Image className="w-4 h-4" />
+                    </div>
+                    <span className="text-xs font-medium text-stone-800">Gallery / PDF</span>
+                  </button>
                 </div>
-                <div>
-                  <p className="text-xs font-medium text-stone-800">
-                    Upload receipt photo or PDF
-                  </p>
-                  <p className="text-[11px] text-stone-500">
-                    Optional — AI extracts merchant, total &amp; date automatically
-                  </p>
-                </div>
-              </button>
+                <p className="text-[11px] text-center text-stone-500">
+                  Optional — AI extracts merchant, total &amp; date automatically
+                </p>
+              </div>
             ) : (
               <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-stone-200 bg-stone-50">
                 <div className="flex items-center gap-3 min-w-0">

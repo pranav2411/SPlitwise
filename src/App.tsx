@@ -126,7 +126,7 @@ function LedgerShell() {
       </main>
 
       {/* Floating Mobile Bottom Navigation */}
-      <nav className="sm:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-4 max-w-sm mx-auto z-30 bg-white/90 backdrop-blur-md border border-stone-200/80 rounded-2xl shadow-lg shadow-stone-900/5 px-4 py-1.5 flex items-center justify-around">
+      <nav className="sm:hidden fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-6 right-6 max-w-xs mx-auto z-30 bg-white/95 backdrop-blur-md border border-stone-200/80 rounded-full shadow-lg shadow-stone-900/10 px-2 py-1.5 flex items-center justify-around">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -135,8 +135,8 @@ function LedgerShell() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`flex flex-col items-center gap-0.5 px-4 py-1 rounded-xl text-[11px] font-medium transition cursor-pointer ${
-                active ? 'text-stone-900 bg-stone-100/80' : 'text-stone-400 hover:text-stone-600'
+              className={`flex flex-col items-center gap-0.5 px-4 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
+                active ? 'text-stone-900 bg-stone-100' : 'text-stone-400 hover:text-stone-600'
               }`}
             >
               <Icon className="w-4 h-4" />
