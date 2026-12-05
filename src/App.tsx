@@ -49,9 +49,9 @@ function LedgerShell() {
   };
 
   return (
-    <div className="min-h-dvh bg-stone-50 text-stone-900 pb-28 sm:pb-12 overflow-x-hidden">
+    <div className="min-h-dvh bg-stone-50 text-stone-900 pb-28 sm:pb-12 overflow-x-clip">
       {/* Top Header */}
-      <header className="sticky top-0 z-30 bg-stone-50/90 backdrop-blur-md border-b border-stone-200/70 pt-[env(safe-area-inset-top)]">
+      <header className="sticky top-0 z-30 bg-stone-50/95 backdrop-blur-md border-b border-stone-200/70 pt-[max(0.25rem,env(safe-area-inset-top))]">
         <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <div className="w-8 h-8 rounded-xl bg-stone-900 text-stone-50 flex items-center justify-center shrink-0">
