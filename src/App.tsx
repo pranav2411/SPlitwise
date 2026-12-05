@@ -1,0 +1,150 @@
+import { useState } from 'react';
+import { BarChart3, Plus, Receipt, Settings, Users } from 'lucide-react';
+import { AddBillModal } from './components/AddBillModal';
+import { AnalysisView } from './components/AnalysisView';
+import { AuthScreen } from './components/AuthScreen';
+import { BillsView } from './components/BillsView';
+import { SettingsModal } from './components/SettingsModal';
+import { SplitsView } from './components/SplitsView';
+import { LedgerProvider, useLedger } from './lib/store';
+
+type Tab = 'bills' | 'splits' | 'analysis';
+
+function LedgerShell() {
+  const { mode, loading, user, groups, activeGroupId, setActiveGroupId } = useLedger();
+  const [tab, setTab] = useState<Tab>('bills');
+  const [addOpen, setAddOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-stone-50 text-xs text-stone-500">
+        Loading Ledger...
+      </div>
+    );
+  }
+
+  if (mode === 'cloud' && !user) {
+    return <AuthScreen />;
+  }
+
+  const navItems: Array<{ id: Tab; label: string; icon: typeof Receipt }> = [
+    { id: 'bills', label: 'Bills', icon: Receipt },
+    { id: 'splits', label: 'Splits', icon: Users },
+    { id: 'analysis', label: 'Analysis', icon: BarChart3 },
+  ];
+
+  return (
+    <div className="min-h-screen bg-stone-50 text-stone-900 pb-24 sm:pb-12">
+      {/* Top Header */}
+      <header className="sticky top-0 z-30 bg-stone-50/85 backdrop-blur-md border-b border-stone-200/70">
+        <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-stone-900 text-stone-50 flex items-center justify-center shrink-0">
+              <Receipt className="w-4 h-4" />
+            </div>
+            <select
+              value={activeGroupId ?? ''}
+              onChange={(e) => setActiveGroupId(e.target.value)}
+              aria-label="Active group"
+              className="text-sm font-semibold text-stone-900 bg-transparent focus:outline-none truncate max-w-[160px] sm:max-w-xs cursor-pointer"
+            >
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+            {mode === 'demo' && (
+              <span className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-medium rounded-full bg-stone-200/80 text-stone-600">
+                Demo mode
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-900 text-stone-50 text-xs font-medium hover:bg-stone-800 transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add bill
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="p-2 rounded-xl text-stone-500 hover:text-stone-900 hover:bg-stone-200/60 transition cursor-pointer"
+              title="Settings"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Desktop Tab Pills */}
+        <div className="hidden sm:block max-w-3xl mx-auto px-4 pb-2.5">
+          <nav className="inline-flex gap-1 bg-stone-200/60 p-1 rounded-xl">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    active
+                      ? 'bg-white text-stone-900 shadow-2xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-3xl mx-auto px-4 pt-5">
+        {tab === 'bills' && <BillsView />}
+        {tab === 'splits' && <SplitsView />}
+        {tab === 'analysis' && <AnalysisView />}
+      </main>
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white/90 backdrop-blur-md border-t border-stone-200/80 px-6 py-2 flex items-center justify-around">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[11px] font-medium transition cursor-pointer ${
+                active ? 'text-stone-900' : 'text-stone-400'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {item.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      <AddBillModal open={addOpen} onClose={() => setAddOpen(false)} />
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <LedgerProvider>
+      <LedgerShell />
+    </LedgerProvider>
+  );
+}

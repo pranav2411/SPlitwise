@@ -1,0 +1,597 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import type {
+  Category,
+  Expense,
+  Group,
+  GroupMember,
+  Settlement,
+  UserProfile,
+} from '../types';
+import { createSeedData, type LocalLedgerState } from './demoData';
+import { fileToBase64 } from './receiptAi';
+import { isSupabaseConfigured, supabase } from './supabase';
+
+const LOCAL_STORAGE_KEY = 'ledger_local_state_v1';
+
+export interface AddExpenseInput {
+  groupId: string;
+  title: string;
+  merchant?: string;
+  amountCents: number;
+  currency: string;
+  category: Category;
+  expenseDate: string;
+  paidByMemberId: string;
+  splits: Array<{ memberId: string; amountCents: number; percentage?: number }>;
+  receiptFile?: File | null;
+  aiParsed?: boolean;
+  notes?: string;
+}
+
+export interface AddSettlementInput {
+  groupId: string;
+  fromMemberId: string;
+  toMemberId: string;
+  amountCents: number;
+  note?: string;
+}
+
+interface LedgerContextValue {
+  mode: 'cloud' | 'demo';
+  loading: boolean;
+  user: UserProfile | null;
+  groups: Group[];
+  members: GroupMember[];
+  expenses: Expense[];
+  settlements: Settlement[];
+  activeGroupId: string | null;
+  setActiveGroupId: (id: string | null) => void;
+  signInWithPassword: (email: string, password: string) => Promise<void>;
+  signUpWithPassword: (email: string, password: string, displayName: string) => Promise<void>;
+  signOut: () => Promise<void>;
+  createGroup: (name: string) => Promise<Group>;
+  addMember: (groupId: string, name: string, email?: string) => Promise<GroupMember>;
+  addExpense: (input: AddExpenseInput) => Promise<void>;
+  deleteExpense: (expenseId: string) => Promise<void>;
+  recordSettlement: (input: AddSettlementInput) => Promise<void>;
+  resetDemoData: () => void;
+  refresh: () => Promise<void>;
+}
+
+const LedgerContext = createContext<LedgerContextValue | null>(null);
+
+function loadLocalState(): LocalLedgerState {
+  try {
+    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (raw) return JSON.parse(raw) as LocalLedgerState;
+  } catch {
+    // ignore corrupted storage
+  }
+  const seed = createSeedData();
+  localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(seed));
+  return seed;
+}
+
+function saveLocalState(state: LocalLedgerState): void {
+  localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
+}
+
+export function LedgerProvider({ children }: { children: React.ReactNode }) {
+  const mode: 'cloud' | 'demo' = isSupabaseConfigured ? 'cloud' : 'demo';
+
+  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [members, setMembers] = useState<GroupMember[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
+
+  const loadDemo = useCallback(() => {
+    const state = loadLocalState();
+    setUser(state.profile);
+    setGroups(state.groups);
+    setMembers(state.members);
+    setExpenses(state.expenses);
+    setSettlements(state.settlements);
+    setActiveGroupId((prev) =>
+      prev && state.groups.some((g) => g.id === prev) ? prev : (state.groups[0]?.id ?? null)
+    );
+    setLoading(false);
+  }, []);
+
+  const loadCloudData = useCallback(async (uid: string, email: string, displayName: string) => {
+    if (!supabase) return;
+    setUser({ id: uid, email, displayName });
+
+    // Ensure profile exists
+    await supabase.from('profiles').upsert({
+      id: uid,
+      email,
+      display_name: displayName,
+    });
+
+    const [grpRes, memRes, expRes, setRes] = await Promise.all([
+      supabase.from('groups').select('*').order('created_at', { ascending: true }),
+      supabase.from('group_members').select('*').order('created_at', { ascending: true }),
+      supabase
+        .from('expenses')
+        .select('*, expense_splits(*)')
+        .order('expense_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+      supabase.from('settlements').select('*').order('settled_at', { ascending: false }),
+    ]);
+
+    let loadedGroups: Group[] = (grpRes.data ?? []).map((g) => ({
+      id: g.id,
+      name: g.name,
+      createdBy: g.created_by,
+      createdAt: g.created_at,
+    }));
+
+    // Auto-create a "Personal" group on first sign-in
+    if (loadedGroups.length === 0) {
+      const { data: newGroup } = await supabase
+        .from('groups')
+        .insert({ name: 'Personal', created_by: uid })
+        .select()
+        .single();
+      if (newGroup) {
+        await supabase.from('group_members').insert({
+          group_id: newGroup.id,
+          user_id: uid,
+          name: displayName,
+          email,
+        });
+        loadedGroups = [
+          {
+            id: newGroup.id,
+            name: newGroup.name,
+            createdBy: newGroup.created_by,
+            createdAt: newGroup.created_at,
+          },
+        ];
+        const { data: refreshedMembers } = await supabase
+          .from('group_members')
+          .select('*')
+          .order('created_at', { ascending: true });
+        if (refreshedMembers) {
+          setMembers(
+            refreshedMembers.map((m) => ({
+              id: m.id,
+              groupId: m.group_id,
+              userId: m.user_id,
+              name: m.name,
+              email: m.email,
+            }))
+          );
+        }
+      }
+    } else {
+      setMembers(
+        (memRes.data ?? []).map((m) => ({
+          id: m.id,
+          groupId: m.group_id,
+          userId: m.user_id,
+          name: m.name,
+          email: m.email,
+        }))
+      );
+    }
+
+    // Resolve signed URLs for receipts
+    const rawExpenses = expRes.data ?? [];
+    const receiptPaths = rawExpenses
+      .map((e) => e.receipt_path as string | null)
+      .filter((p): p is string => Boolean(p));
+
+    const signedUrlMap: Record<string, string> = {};
+    if (receiptPaths.length > 0) {
+      const { data: signed } = await supabase.storage
+        .from('receipts')
+        .createSignedUrls(receiptPaths, 60 * 60 * 24);
+      for (const item of signed ?? []) {
+        if (item.path && item.signedUrl) {
+          signedUrlMap[item.path] = item.signedUrl;
+        }
+      }
+    }
+
+    setGroups(loadedGroups);
+    setExpenses(
+      rawExpenses.map((e) => ({
+        id: e.id,
+        groupId: e.group_id,
+        createdBy: e.created_by,
+        title: e.title,
+        merchant: e.merchant,
+        amountCents: Number(e.amount_cents),
+        currency: e.currency,
+        category: e.category,
+        expenseDate: e.expense_date,
+        paidByMemberId: e.paid_by_member_id,
+        receiptPath: e.receipt_path,
+        receiptMime: e.receipt_mime,
+        receiptUrl: e.receipt_path ? signedUrlMap[e.receipt_path] ?? null : null,
+        aiParsed: Boolean(e.ai_parsed),
+        notes: e.notes,
+        createdAt: e.created_at,
+        splits: (e.expense_splits ?? []).map((s: Record<string, unknown>) => ({
+          id: s.id as string,
+          expenseId: s.expense_id as string,
+          memberId: s.member_id as string,
+          amountCents: Number(s.amount_cents),
+          percentage: s.percentage ? Number(s.percentage) : null,
+        })),
+      }))
+    );
+    setSettlements(
+      (setRes.data ?? []).map((s) => ({
+        id: s.id,
+        groupId: s.group_id,
+        fromMemberId: s.from_member_id,
+        toMemberId: s.to_member_id,
+        amountCents: Number(s.amount_cents),
+        note: s.note,
+        settledAt: s.settled_at,
+      }))
+    );
+    setActiveGroupId((prev) =>
+      prev && loadedGroups.some((g) => g.id === prev) ? prev : (loadedGroups[0]?.id ?? null)
+    );
+    setLoading(false);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (mode === 'demo') {
+      loadDemo();
+      return;
+    }
+    if (!supabase) return;
+    const { data } = await supabase.auth.getSession();
+    const session = data.session;
+    if (!session?.user) {
+      setUser(null);
+      setLoading(false);
+      return;
+    }
+    const metaName =
+      (session.user.user_metadata?.display_name as string | undefined) ||
+      session.user.email?.split('@')[0] ||
+      'User';
+    await loadCloudData(session.user.id, session.user.email ?? '', metaName);
+  }, [mode, loadDemo, loadCloudData]);
+
+  useEffect(() => {
+    refresh();
+    if (mode === 'cloud' && supabase) {
+      const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+        if (!session?.user) {
+          setUser(null);
+          setGroups([]);
+          setMembers([]);
+          setExpenses([]);
+          setSettlements([]);
+          setLoading(false);
+        } else {
+          const metaName =
+            (session.user.user_metadata?.display_name as string | undefined) ||
+            session.user.email?.split('@')[0] ||
+            'User';
+          loadCloudData(session.user.id, session.user.email ?? '', metaName);
+        }
+      });
+      return () => sub.subscription.unsubscribe();
+    }
+  }, [mode, refresh, loadCloudData]);
+
+  const signInWithPassword = async (email: string, password: string) => {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+  };
+
+  const signUpWithPassword = async (email: string, password: string, displayName: string) => {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { display_name: displayName } },
+    });
+    if (error) throw error;
+  };
+
+  const signOut = async () => {
+    if (mode === 'cloud' && supabase) {
+      await supabase.auth.signOut();
+    }
+  };
+
+  const createGroup = async (name: string): Promise<Group> => {
+    const trimmed = name.trim();
+    if (!trimmed) throw new Error('Group name is required');
+
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      const newGroup: Group = {
+        id: `grp-${crypto.randomUUID()}`,
+        name: trimmed,
+        createdBy: state.profile.id,
+        createdAt: new Date().toISOString(),
+      };
+      const selfMember: GroupMember = {
+        id: `mem-${crypto.randomUUID()}`,
+        groupId: newGroup.id,
+        userId: state.profile.id,
+        name: state.profile.displayName,
+        email: state.profile.email,
+      };
+      const next = {
+        ...state,
+        groups: [...state.groups, newGroup],
+        members: [...state.members, selfMember],
+      };
+      saveLocalState(next);
+      loadDemo();
+      setActiveGroupId(newGroup.id);
+      return newGroup;
+    }
+
+    if (!supabase || !user) throw new Error('Not signed in');
+    const { data: grp, error } = await supabase
+      .from('groups')
+      .insert({ name: trimmed, created_by: user.id })
+      .select()
+      .single();
+    if (error || !grp) throw error ?? new Error('Failed to create group');
+
+    await supabase.from('group_members').insert({
+      group_id: grp.id,
+      user_id: user.id,
+      name: user.displayName,
+      email: user.email,
+    });
+
+    await refresh();
+    setActiveGroupId(grp.id);
+    return {
+      id: grp.id,
+      name: grp.name,
+      createdBy: grp.created_by,
+      createdAt: grp.created_at,
+    };
+  };
+
+  const addMember = async (
+    groupId: string,
+    name: string,
+    email?: string
+  ): Promise<GroupMember> => {
+    const trimmed = name.trim();
+    if (!trimmed) throw new Error('Member name is required');
+
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      const member: GroupMember = {
+        id: `mem-${crypto.randomUUID()}`,
+        groupId,
+        name: trimmed,
+        email: email?.trim() || null,
+      };
+      saveLocalState({ ...state, members: [...state.members, member] });
+      loadDemo();
+      return member;
+    }
+
+    if (!supabase) throw new Error('Supabase not configured');
+    const { data, error } = await supabase
+      .from('group_members')
+      .insert({
+        group_id: groupId,
+        name: trimmed,
+        email: email?.trim() || null,
+      })
+      .select()
+      .single();
+    if (error || !data) throw error ?? new Error('Failed to add member');
+    await refresh();
+    return {
+      id: data.id,
+      groupId: data.group_id,
+      userId: data.user_id,
+      name: data.name,
+      email: data.email,
+    };
+  };
+
+  const addExpense = async (input: AddExpenseInput): Promise<void> => {
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      const expenseId = `exp-${crypto.randomUUID()}`;
+      let receiptUrl: string | null = null;
+      let receiptMime: string | null = null;
+
+      if (input.receiptFile) {
+        const { dataUrl } = await fileToBase64(input.receiptFile);
+        receiptUrl = dataUrl;
+        receiptMime = input.receiptFile.type;
+      }
+
+      const newExpense: Expense = {
+        id: expenseId,
+        groupId: input.groupId,
+        createdBy: state.profile.id,
+        title: input.title,
+        merchant: input.merchant || null,
+        amountCents: input.amountCents,
+        currency: input.currency,
+        category: input.category,
+        expenseDate: input.expenseDate,
+        paidByMemberId: input.paidByMemberId,
+        receiptUrl,
+        receiptMime,
+        aiParsed: Boolean(input.aiParsed),
+        notes: input.notes || null,
+        createdAt: new Date().toISOString(),
+        splits: input.splits.map((s) => ({
+          id: `sp-${crypto.randomUUID()}`,
+          expenseId,
+          memberId: s.memberId,
+          amountCents: s.amountCents,
+          percentage: s.percentage ?? null,
+        })),
+      };
+
+      saveLocalState({
+        ...state,
+        expenses: [newExpense, ...state.expenses],
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase || !user) throw new Error('Not signed in');
+
+    let receiptPath: string | null = null;
+    let receiptMime: string | null = null;
+
+    if (input.receiptFile) {
+      const ext = input.receiptFile.name.split('.').pop() || 'bin';
+      const path = `${user.id}/${crypto.randomUUID()}.${ext}`;
+      const { error: uploadErr } = await supabase.storage
+        .from('receipts')
+        .upload(path, input.receiptFile, { contentType: input.receiptFile.type });
+      if (uploadErr) throw uploadErr;
+      receiptPath = path;
+      receiptMime = input.receiptFile.type;
+    }
+
+    const { data: exp, error: expErr } = await supabase
+      .from('expenses')
+      .insert({
+        group_id: input.groupId,
+        created_by: user.id,
+        title: input.title,
+        merchant: input.merchant || null,
+        amount_cents: input.amountCents,
+        currency: input.currency,
+        category: input.category,
+        expense_date: input.expenseDate,
+        paid_by_member_id: input.paidByMemberId,
+        receipt_path: receiptPath,
+        receipt_mime: receiptMime,
+        ai_parsed: Boolean(input.aiParsed),
+        notes: input.notes || null,
+      })
+      .select()
+      .single();
+
+    if (expErr || !exp) throw expErr ?? new Error('Failed to save expense');
+
+    const splitRows = input.splits.map((s) => ({
+      expense_id: exp.id,
+      member_id: s.memberId,
+      amount_cents: s.amountCents,
+      percentage: s.percentage ?? null,
+    }));
+
+    const { error: splitErr } = await supabase.from('expense_splits').insert(splitRows);
+    if (splitErr) throw splitErr;
+
+    await refresh();
+  };
+
+  const deleteExpense = async (expenseId: string): Promise<void> => {
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      saveLocalState({
+        ...state,
+        expenses: state.expenses.filter((e) => e.id !== expenseId),
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase) return;
+    const target = expenses.find((e) => e.id === expenseId);
+    if (target?.receiptPath) {
+      await supabase.storage.from('receipts').remove([target.receiptPath]);
+    }
+    const { error } = await supabase.from('expenses').delete().eq('id', expenseId);
+    if (error) throw error;
+    await refresh();
+  };
+
+  const recordSettlement = async (input: AddSettlementInput): Promise<void> => {
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      const s: Settlement = {
+        id: `set-${crypto.randomUUID()}`,
+        groupId: input.groupId,
+        fromMemberId: input.fromMemberId,
+        toMemberId: input.toMemberId,
+        amountCents: input.amountCents,
+        note: input.note || null,
+        settledAt: new Date().toISOString(),
+      };
+      saveLocalState({
+        ...state,
+        settlements: [s, ...state.settlements],
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase || !user) throw new Error('Not signed in');
+    const { error } = await supabase.from('settlements').insert({
+      group_id: input.groupId,
+      from_member_id: input.fromMemberId,
+      to_member_id: input.toMemberId,
+      amount_cents: input.amountCents,
+      note: input.note || null,
+      created_by: user.id,
+    });
+    if (error) throw error;
+    await refresh();
+  };
+
+  const resetDemoData = () => {
+    const seed = createSeedData();
+    saveLocalState(seed);
+    loadDemo();
+  };
+
+  return (
+    <LedgerContext.Provider
+      value={{
+        mode,
+        loading,
+        user,
+        groups,
+        members,
+        expenses,
+        settlements,
+        activeGroupId,
+        setActiveGroupId,
+        signInWithPassword,
+        signUpWithPassword,
+        signOut,
+        createGroup,
+        addMember,
+        addExpense,
+        deleteExpense,
+        recordSettlement,
+        resetDemoData,
+        refresh,
+      }}
+    >
+      {children}
+    </LedgerContext.Provider>
+  );
+}
+
+export function useLedger(): LedgerContextValue {
+  const ctx = useContext(LedgerContext);
+  if (!ctx) throw new Error('useLedger must be used within LedgerProvider');
+  return ctx;
+}
