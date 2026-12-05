@@ -49,11 +49,11 @@ function LedgerShell() {
   };
 
   return (
-    <div className="min-h-screen bg-stone-50 text-stone-900 pb-24 sm:pb-12">
+    <div className="min-h-dvh bg-stone-50 text-stone-900 pb-28 sm:pb-12 overflow-x-hidden">
       {/* Top Header */}
-      <header className="sticky top-0 z-30 bg-stone-50/85 backdrop-blur-md border-b border-stone-200/70">
-        <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      <header className="sticky top-0 z-30 bg-stone-50/90 backdrop-blur-md border-b border-stone-200/70 pt-[env(safe-area-inset-top)]">
+        <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <div className="w-8 h-8 rounded-xl bg-stone-900 text-stone-50 flex items-center justify-center shrink-0">
               <Receipt className="w-4 h-4" />
             </div>
@@ -64,7 +64,7 @@ function LedgerShell() {
               title="Switch group"
               placeholder="Select group"
               ariaLabel="Active group"
-              triggerClassName="text-sm font-semibold text-stone-900 bg-transparent px-1.5 py-1 rounded-lg hover:bg-stone-200/60 max-w-[170px] sm:max-w-xs"
+              triggerClassName="text-sm font-semibold text-stone-900 bg-transparent px-1.5 py-1 rounded-lg hover:bg-stone-200/60 max-w-[140px] sm:max-w-xs"
             />
             {mode === 'demo' && (
               <span className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-medium rounded-full bg-stone-200/80 text-stone-600">
@@ -73,11 +73,11 @@ function LedgerShell() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={openNewBill}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-900 text-stone-50 text-xs font-medium hover:bg-stone-800 transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 text-stone-50 text-xs font-medium hover:bg-stone-800 transition cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" /> Add bill
             </button>
