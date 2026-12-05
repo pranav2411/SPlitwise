@@ -5,6 +5,7 @@ import { CURRENCIES, formatCents, toCents } from '../lib/currency';
 import { fileToBase64, parseReceiptWithAI } from '../lib/receiptAi';
 import { computeEqualSplits, computePercentageSplits } from '../lib/splits';
 import { getErrorMessage, useLedger } from '../lib/store';
+import { supabase } from '../lib/supabase';
 import { SelectSheet } from './SelectSheet';
 
 interface AddBillModalProps {
@@ -72,6 +73,14 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
       setNotes(expenseToEdit.notes ?? '');
       setReceiptFile(null);
       setReceiptPreview(expenseToEdit.receiptUrl ?? null);
+      if (!expenseToEdit.receiptUrl && expenseToEdit.receiptPath && supabase) {
+        supabase.storage
+          .from('receipts')
+          .createSignedUrl(expenseToEdit.receiptPath, 60 * 60 * 24)
+          .then(({ data }) => {
+            if (data?.signedUrl) setReceiptPreview(data.signedUrl);
+          });
+      }
       setAiParsed(expenseToEdit.aiParsed);
 
       const hasPct = expenseToEdit.splits.some((s) => s.percentage != null);
