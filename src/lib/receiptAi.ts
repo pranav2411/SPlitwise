@@ -89,7 +89,7 @@ export async function parseReceiptWithAI(
 If a field cannot be determined, use null (except category: use "Other", currency: use "INR").`;
 
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(
       geminiKey
     )}`,
     {
