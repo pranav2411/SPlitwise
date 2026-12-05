@@ -5,6 +5,7 @@ import { CURRENCIES, formatCents, toCents } from '../lib/currency';
 import { fileToBase64, parseReceiptWithAI } from '../lib/receiptAi';
 import { computeEqualSplits, computePercentageSplits } from '../lib/splits';
 import { getErrorMessage, useLedger } from '../lib/store';
+import { SelectSheet } from './SelectSheet';
 
 interface AddBillModalProps {
   open: boolean;
@@ -394,32 +395,28 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-stone-600 mb-1">Group</label>
-              <select
+              <SelectSheet
                 value={groupId}
-                onChange={(e) => setGroupId(e.target.value)}
+                onChange={setGroupId}
                 disabled={Boolean(expenseToEdit)}
-                className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white focus:outline-none focus:ring-2 focus:ring-stone-900/10 disabled:opacity-60"
-              >
-                {groups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </select>
+                title="Select group"
+                options={groups.map((g) => ({ value: g.id, label: g.name }))}
+                triggerClassName="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white hover:border-stone-300"
+              />
             </div>
             <div>
               <label className="block text-xs font-medium text-stone-600 mb-1">Paid by</label>
-              <select
+              <SelectSheet
                 value={paidByMemberId}
-                onChange={(e) => setPaidByMemberId(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white focus:outline-none focus:ring-2 focus:ring-stone-900/10"
-              >
-                {groupMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setPaidByMemberId}
+                title="Who paid?"
+                options={groupMembers.map((m) => ({
+                  value: m.id,
+                  label: m.name,
+                  hint: !m.userId ? 'Guest' : undefined,
+                }))}
+                triggerClassName="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white hover:border-stone-300"
+              />
             </div>
           </div>
 
@@ -452,17 +449,13 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
           <div className="grid grid-cols-3 gap-2.5">
             <div>
               <label className="block text-xs font-medium text-stone-600 mb-1">Currency</label>
-              <select
+              <SelectSheet
                 value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
-                className="w-full px-2.5 py-2 text-sm rounded-xl border border-stone-200 bg-white focus:outline-none"
-              >
-                {CURRENCIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                onChange={setCurrency}
+                title="Select currency"
+                options={CURRENCIES.map((c) => ({ value: c, label: c }))}
+                triggerClassName="w-full px-2.5 py-2 text-sm rounded-xl border border-stone-200 bg-white hover:border-stone-300"
+              />
             </div>
             <div>
               <label className="block text-xs font-medium text-stone-600 mb-1">Amount *</label>
@@ -491,17 +484,13 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
           {/* Category */}
           <div>
             <label className="block text-xs font-medium text-stone-600 mb-1">Category</label>
-            <select
+            <SelectSheet
               value={category}
-              onChange={(e) => setCategory(e.target.value as Category)}
-              className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white focus:outline-none"
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setCategory(val as Category)}
+              title="Select category"
+              options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+              triggerClassName="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white hover:border-stone-300"
+            />
           </div>
 
           {/* Split Section — Always visible, with inline Add Friend */}

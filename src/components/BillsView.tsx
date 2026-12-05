@@ -4,6 +4,7 @@ import { CATEGORIES, type Expense } from '../types';
 import { formatCents } from '../lib/currency';
 import { useLedger } from '../lib/store';
 import { ReceiptViewerModal } from './ReceiptViewerModal';
+import { SelectSheet } from './SelectSheet';
 
 interface BillsViewProps {
   onEditBill: (expense: Expense) => void;
@@ -50,18 +51,16 @@ export function BillsView({ onEditBill }: BillsViewProps) {
           />
         </div>
         <div className="flex items-center gap-2">
-          <select
+          <SelectSheet
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white focus:outline-none"
-          >
-            <option value="All">All categories</option>
-            {CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+            onChange={setCategoryFilter}
+            title="Filter by category"
+            options={[
+              { value: 'All', label: 'All categories' },
+              ...CATEGORIES.map((c) => ({ value: c, label: c })),
+            ]}
+            triggerClassName="px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white hover:border-stone-300"
+          />
           <button
             type="button"
             onClick={() => setReceiptsOnly((v) => !v)}

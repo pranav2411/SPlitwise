@@ -6,6 +6,7 @@ import { AnalysisView } from './components/AnalysisView';
 import { AuthScreen } from './components/AuthScreen';
 import { BillsView } from './components/BillsView';
 import { SettingsModal } from './components/SettingsModal';
+import { SelectSheet } from './components/SelectSheet';
 import { SplitsView } from './components/SplitsView';
 import { LedgerProvider, useLedger } from './lib/store';
 
@@ -56,18 +57,15 @@ function LedgerShell() {
             <div className="w-8 h-8 rounded-xl bg-stone-900 text-stone-50 flex items-center justify-center shrink-0">
               <Receipt className="w-4 h-4" />
             </div>
-            <select
+            <SelectSheet
               value={activeGroupId ?? ''}
-              onChange={(e) => setActiveGroupId(e.target.value)}
-              aria-label="Active group"
-              className="text-sm font-semibold text-stone-900 bg-transparent focus:outline-none truncate max-w-[160px] sm:max-w-xs cursor-pointer"
-            >
-              {groups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setActiveGroupId(val)}
+              options={groups.map((g) => ({ value: g.id, label: g.name }))}
+              title="Switch group"
+              placeholder="Select group"
+              ariaLabel="Active group"
+              triggerClassName="text-sm font-semibold text-stone-900 bg-transparent px-1.5 py-1 rounded-lg hover:bg-stone-200/60 max-w-[170px] sm:max-w-xs"
+            />
             {mode === 'demo' && (
               <span className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-medium rounded-full bg-stone-200/80 text-stone-600">
                 Demo mode
