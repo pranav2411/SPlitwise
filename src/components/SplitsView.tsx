@@ -195,7 +195,37 @@ export function SplitsView() {
     }
   };
 
-  if (!currentGroup) return null;
+  if (!currentGroup) {
+    return (
+      <div className="bg-white border border-stone-200/80 rounded-2xl p-6 space-y-3">
+        <h2 className="text-sm font-semibold text-stone-900">Create a group</h2>
+        <p className="text-xs text-stone-500">
+          Create a group (e.g. &ldquo;Apartment&rdquo;, &ldquo;Goa Trip&rdquo;, or &ldquo;Personal&rdquo;) to start adding people and splitting bills.
+        </p>
+        {localError && (
+          <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+            {localError}
+          </div>
+        )}
+        <form onSubmit={handleCreateGroup} className="flex gap-2">
+          <input
+            type="text"
+            value={newGroupName}
+            onChange={(e) => setNewGroupName(e.target.value)}
+            placeholder="Group name (e.g. Goa Trip)"
+            className="flex-1 px-3 py-2 text-sm rounded-xl border border-stone-200 bg-stone-50/50 focus:bg-white focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={busy || !newGroupName.trim()}
+            className="px-4 py-2 rounded-xl bg-stone-900 text-stone-50 text-xs font-medium cursor-pointer disabled:opacity-40"
+          >
+            Create group
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">

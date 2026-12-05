@@ -185,3 +185,15 @@ create policy "Authenticated users can read receipts"
 create policy "Authenticated users can delete own receipts"
   on storage.objects for delete
   using (bucket_id = 'receipts' and auth.uid() = owner);
+
+-- 8. Explicit Schema & Table Grants (RLS still restricts row access)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table
+  public.profiles,
+  public.groups,
+  public.group_members,
+  public.expenses,
+  public.expense_splits,
+  public.settlements
+to authenticated;
+grant execute on function public.is_group_member(uuid) to authenticated;
