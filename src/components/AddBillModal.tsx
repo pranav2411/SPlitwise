@@ -4,7 +4,7 @@ import { CATEGORIES, type Category, type Expense, type SplitMode } from '../type
 import { CURRENCIES, formatCents, toCents } from '../lib/currency';
 import { fileToBase64, parseReceiptWithAI } from '../lib/receiptAi';
 import { computeEqualSplits, computePercentageSplits } from '../lib/splits';
-import { useLedger } from '../lib/store';
+import { getErrorMessage, useLedger } from '../lib/store';
 
 interface AddBillModalProps {
   open: boolean;
@@ -213,7 +213,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
       setSelectedMemberIds((prev) => [...prev, created.id]);
       setInlineFriendName('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not add friend');
+      setError(getErrorMessage(err, 'Could not add friend'));
     } finally {
       setAddingFriend(false);
     }
@@ -284,7 +284,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
       }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save bill');
+      setError(getErrorMessage(err, 'Failed to save bill'));
     } finally {
       setSaving(false);
     }

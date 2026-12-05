@@ -13,6 +13,15 @@ import { isSupabaseConfigured, supabase } from './supabase';
 
 const LOCAL_STORAGE_KEY = 'ledger_local_state_v1';
 
+export function getErrorMessage(err: unknown, fallback = 'Something went wrong'): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'object' && err !== null && 'message' in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.trim()) return msg;
+  }
+  return fallback;
+}
+
 export interface AddExpenseInput {
   groupId: string;
   title: string;

@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { formatCents, toCents } from '../lib/currency';
 import { computeMemberBalances, simplifyDebts } from '../lib/splits';
-import { useLedger } from '../lib/store';
+import { getErrorMessage, useLedger } from '../lib/store';
 
 export function SplitsView() {
   const {
@@ -140,7 +140,7 @@ export function SplitsView() {
       setNewMemberName('');
       setNewMemberEmail('');
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Failed to add person');
+      setLocalError(getErrorMessage(err, 'Failed to add person'));
     } finally {
       setBusy(false);
     }
@@ -152,7 +152,7 @@ export function SplitsView() {
     try {
       await deleteMember(memberId);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Cannot remove person');
+      setLocalError(getErrorMessage(err, 'Cannot remove person'));
     } finally {
       setBusy(false);
     }
@@ -168,7 +168,7 @@ export function SplitsView() {
       setNewGroupName('');
       setShowNewGroup(false);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Failed to create group');
+      setLocalError(getErrorMessage(err, 'Failed to create group'));
     } finally {
       setBusy(false);
     }
@@ -189,7 +189,7 @@ export function SplitsView() {
       setCustomSettleKey(null);
       setCustomSettleAmount('');
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Failed to record settlement');
+      setLocalError(getErrorMessage(err, 'Failed to record settlement'));
     } finally {
       setBusy(false);
     }

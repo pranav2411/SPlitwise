@@ -67,7 +67,7 @@ alter table public.group_members enable row level security;
 drop policy if exists "Group members can view groups" on public.groups;
 create policy "Group members can view groups"
   on public.groups for select
-  using (public.is_group_member(id));
+  using (created_by = auth.uid() or public.is_group_member(id));
 
 drop policy if exists "Authenticated users can create groups" on public.groups;
 create policy "Authenticated users can create groups"
