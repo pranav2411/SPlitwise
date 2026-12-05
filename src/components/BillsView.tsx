@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { FileText, Image, Pencil, Search, Sparkles, Trash2 } from 'lucide-react';
 import { CATEGORIES, type Expense } from '../types';
 import { formatCents } from '../lib/currency';
-import { useLedger } from '../lib/store';
+import { getErrorMessage, useLedger } from '../lib/store';
+import { supabase } from '../lib/supabase';
 import { ReceiptViewerModal } from './ReceiptViewerModal';
 import { SelectSheet } from './SelectSheet';
 
@@ -11,7 +12,7 @@ interface BillsViewProps {
 }
 
 export function BillsView({ onEditBill }: BillsViewProps) {
-  const { expenses, members, activeGroupId, deleteExpense } = useLedger();
+  const { expenses, members, activeGroupId, deleteExpense, showToast } = useLedger();
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [receiptsOnly, setReceiptsOnly] = useState(false);
@@ -26,7 +27,7 @@ export function BillsView({ onEditBill }: BillsViewProps) {
     return expenses.filter((e) => {
       if (activeGroupId && e.groupId !== activeGroupId) return false;
       if (categoryFilter !== 'All' && e.category !== categoryFilter) return false;
-      if (receiptsOnly && !e.receiptUrl) return false;
+      if (receiptsOnly && !e.receiptUrl && !e.receiptPath) return false;
       if (query.trim()) {
         const q = query.toLowerCase();
         const hay = `${e.title} ${e.merchant ?? ''} ${e.category} ${e.notes ?? ''}`.toLowerCase();
@@ -35,6 +36,23 @@ export function BillsView({ onEditBill }: BillsViewProps) {
       return true;
     });
   }, [expenses, activeGroupId, categoryFilter, receiptsOnly, query]);
+
+  const handleViewReceipt = async (exp: Expense) => {
+    if (exp.receiptUrl) {
+      setViewing(exp);
+      return;
+    }
+    if (exp.receiptPath && supabase) {
+      const { data, error } = await supabase.storage
+        .from('receipts')
+        .createSignedUrl(exp.receiptPath, 60 * 60 * 24);
+      if (error || !data?.signedUrl) {
+        showToast(getErrorMessage(error, 'Could not load receipt file'), 'error');
+        return;
+      }
+      setViewing({ ...exp, receiptUrl: data.signedUrl });
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -123,10 +141,10 @@ export function BillsView({ onEditBill }: BillsViewProps) {
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {exp.receiptUrl && (
+                  {(exp.receiptUrl || exp.receiptPath) && (
                     <button
                       type="button"
-                      onClick={() => setViewing(exp)}
+                      onClick={() => handleViewReceipt(exp)}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-stone-200 bg-stone-50 text-[11px] font-medium text-stone-700 hover:text-stone-900 hover:bg-stone-100 transition cursor-pointer"
                       title="View stored receipt"
                     >

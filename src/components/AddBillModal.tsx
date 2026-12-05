@@ -127,7 +127,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
       setExactAmounts({});
       setPercentages({});
     }
-  }, [open, expenseToEdit, activeGroupId, groups]);
+  }, [open, expenseToEdit]);
 
   useEffect(() => {
     if (!open) return;
