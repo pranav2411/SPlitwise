@@ -127,10 +127,18 @@ export function BillsView({ onEditBill }: BillsViewProps) {
                     <button
                       type="button"
                       onClick={() => setViewing(exp)}
-                      className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-stone-200 bg-stone-50 text-[11px] font-medium text-stone-700 hover:text-stone-900 hover:bg-stone-100 transition cursor-pointer"
                       title="View stored receipt"
                     >
-                      {isPdf ? <FileText className="w-4 h-4" /> : <Image className="w-4 h-4" />}
+                      {isPdf ? (
+                        <>
+                          <FileText className="w-3 h-3" /> PDF
+                        </>
+                      ) : (
+                        <>
+                          <Image className="w-3 h-3" /> Bill
+                        </>
+                      )}
                     </button>
                   )}
                   <span className="text-sm font-semibold tabular-nums text-stone-900 min-w-[68px] text-right">

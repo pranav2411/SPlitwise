@@ -50,6 +50,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
   const [addingFriend, setAddingFriend] = useState(false);
 
   const [saving, setSaving] = useState(false);
+  const [previewExpanded, setPreviewExpanded] = useState(false);
 
   const reportError = (msg: string) => {
     showToast(msg, 'error');
@@ -366,45 +367,67 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
                 </p>
               </div>
             ) : (
-              <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-stone-200 bg-stone-50">
-                <div className="flex items-center gap-3 min-w-0">
-                  {receiptPreview && !receiptFile?.type.includes('pdf') ? (
+              <div className="rounded-xl border border-stone-200 bg-stone-50 overflow-hidden">
+                {receiptPreview &&
+                !(receiptFile?.type ?? expenseToEdit?.receiptMime ?? '').includes('pdf') ? (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewExpanded(true)}
+                    className="w-full bg-stone-100 hover:bg-stone-200/60 transition flex items-center justify-center p-2 cursor-pointer border-b border-stone-200/70"
+                    title="Tap to view full receipt"
+                  >
                     <img
                       src={receiptPreview}
-                      alt="Receipt preview"
-                      className="w-10 h-10 rounded-lg object-cover border border-stone-200 shrink-0"
+                      alt="Attached receipt"
+                      className="max-h-40 w-auto rounded-lg object-contain"
                     />
-                  ) : (
-                    <div className="w-10 h-10 rounded-lg bg-white border border-stone-200 flex items-center justify-center shrink-0">
-                      <FileText className="w-4 h-4 text-stone-600" />
+                  </button>
+                ) : null}
+                <div className="flex items-center justify-between gap-3 p-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {(receiptFile?.type ?? expenseToEdit?.receiptMime ?? '').includes('pdf') && (
+                      <div className="w-8 h-8 rounded-lg bg-white border border-stone-200 flex items-center justify-center shrink-0">
+                        <FileText className="w-4 h-4 text-stone-600" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-stone-800 truncate">
+                        {receiptFile?.name ?? 'Attached receipt'}
+                      </p>
+                      <p className="text-[11px] text-stone-500 flex items-center gap-1">
+                        {parsing ? (
+                          <>
+                            <Sparkles className="w-3 h-3 animate-pulse text-amber-600" /> Scanning with AI...
+                          </>
+                        ) : aiParsed ? (
+                          <>
+                            <Sparkles className="w-3 h-3 text-emerald-600" /> AI extracted
+                          </>
+                        ) : (
+                          'Attached'
+                        )}
+                      </p>
                     </div>
-                  )}
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-stone-800 truncate">
-                      {receiptFile?.name ?? 'Attached receipt'}
-                    </p>
-                    <p className="text-[11px] text-stone-500 flex items-center gap-1">
-                      {parsing ? (
-                        <>
-                          <Sparkles className="w-3 h-3 animate-pulse text-amber-600" /> Scanning with AI...
-                        </>
-                      ) : aiParsed ? (
-                        <>
-                          <Sparkles className="w-3 h-3 text-emerald-600" /> AI extracted
-                        </>
-                      ) : (
-                        'Attached'
-                      )}
-                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {receiptPreview && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewExpanded(true)}
+                        className="text-xs font-medium text-stone-700 hover:text-stone-900 px-2 py-1 rounded-lg bg-white border border-stone-200 cursor-pointer"
+                      >
+                        View
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="text-xs text-stone-600 hover:text-stone-900 px-2 py-1 cursor-pointer"
+                    >
+                      Replace
+                    </button>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="text-xs text-stone-600 hover:text-stone-900 px-2 py-1 cursor-pointer"
-                >
-                  Replace
-                </button>
               </div>
             )}
             {aiNote && <p className="mt-1.5 text-[11px] text-stone-500">{aiNote}</p>}
@@ -666,6 +689,42 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
           </div>
         </form>
       </div>
+
+      {previewExpanded && receiptPreview && (
+        <div
+          className="fixed inset-0 z-[90] bg-stone-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={(e) => {
+            e.stopPropagation();
+            setPreviewExpanded(false);
+          }}
+        >
+          <div
+            className="relative max-w-2xl w-full max-h-[90vh] bg-white rounded-2xl overflow-hidden shadow-2xl p-3 flex flex-col items-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewExpanded(false)}
+              className="self-end p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 mb-2 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            {(receiptFile?.type ?? expenseToEdit?.receiptMime ?? '').includes('pdf') ? (
+              <iframe
+                src={receiptPreview}
+                title="Receipt PDF"
+                className="w-full h-[75vh] rounded-xl border border-stone-200"
+              />
+            ) : (
+              <img
+                src={receiptPreview}
+                alt="Full receipt"
+                className="max-h-[78vh] w-auto rounded-xl object-contain"
+              />
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
