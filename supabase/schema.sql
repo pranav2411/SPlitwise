@@ -1,5 +1,5 @@
 -- Ledger PWA — Supabase Schema, RLS Policies & Storage Bucket
--- Run this in your Supabase SQL Editor.
+-- Safe to re-run in your Supabase SQL Editor (idempotent).
 
 create extension if not exists "pgcrypto";
 
@@ -13,10 +13,12 @@ create table if not exists public.profiles (
 
 alter table public.profiles enable row level security;
 
+drop policy if exists "Users can view profiles" on public.profiles;
 create policy "Users can view profiles"
   on public.profiles for select
   using (auth.role() = 'authenticated');
 
+drop policy if exists "Users can upsert own profile" on public.profiles;
 create policy "Users can upsert own profile"
   on public.profiles for all
   using (auth.uid() = id)
@@ -46,6 +48,7 @@ returns boolean
 language sql
 security definer
 stable
+set search_path = public
 as $$
   select exists (
     select 1 from public.groups g
@@ -61,26 +64,32 @@ $$;
 alter table public.groups enable row level security;
 alter table public.group_members enable row level security;
 
+drop policy if exists "Group members can view groups" on public.groups;
 create policy "Group members can view groups"
   on public.groups for select
   using (public.is_group_member(id));
 
+drop policy if exists "Authenticated users can create groups" on public.groups;
 create policy "Authenticated users can create groups"
   on public.groups for insert
   with check (auth.uid() = created_by);
 
+drop policy if exists "Group creators can update or delete groups" on public.groups;
 create policy "Group creators can update or delete groups"
   on public.groups for update
   using (auth.uid() = created_by);
 
+drop policy if exists "Group creators can delete groups" on public.groups;
 create policy "Group creators can delete groups"
   on public.groups for delete
   using (auth.uid() = created_by);
 
+drop policy if exists "Group members can view members" on public.group_members;
 create policy "Group members can view members"
   on public.group_members for select
   using (public.is_group_member(group_id));
 
+drop policy if exists "Group members can manage members" on public.group_members;
 create policy "Group members can manage members"
   on public.group_members for all
   using (public.is_group_member(group_id))
@@ -107,18 +116,22 @@ create table if not exists public.expenses (
 
 alter table public.expenses enable row level security;
 
+drop policy if exists "Group members can view expenses" on public.expenses;
 create policy "Group members can view expenses"
   on public.expenses for select
   using (public.is_group_member(group_id));
 
+drop policy if exists "Group members can insert expenses" on public.expenses;
 create policy "Group members can insert expenses"
   on public.expenses for insert
   with check (public.is_group_member(group_id) and auth.uid() = created_by);
 
+drop policy if exists "Group members can update expenses" on public.expenses;
 create policy "Group members can update expenses"
   on public.expenses for update
   using (public.is_group_member(group_id));
 
+drop policy if exists "Group members can delete expenses" on public.expenses;
 create policy "Group members can delete expenses"
   on public.expenses for delete
   using (public.is_group_member(group_id));
@@ -135,6 +148,7 @@ create table if not exists public.expense_splits (
 
 alter table public.expense_splits enable row level security;
 
+drop policy if exists "Group members can manage expense splits" on public.expense_splits;
 create policy "Group members can manage expense splits"
   on public.expense_splits for all
   using (
@@ -164,6 +178,7 @@ create table if not exists public.settlements (
 
 alter table public.settlements enable row level security;
 
+drop policy if exists "Group members can manage settlements" on public.settlements;
 create policy "Group members can manage settlements"
   on public.settlements for all
   using (public.is_group_member(group_id))
@@ -174,14 +189,17 @@ insert into storage.buckets (id, name, public)
 values ('receipts', 'receipts', false)
 on conflict (id) do nothing;
 
+drop policy if exists "Authenticated users can upload receipts" on storage.objects;
 create policy "Authenticated users can upload receipts"
   on storage.objects for insert
   with check (bucket_id = 'receipts' and auth.role() = 'authenticated');
 
+drop policy if exists "Authenticated users can read receipts" on storage.objects;
 create policy "Authenticated users can read receipts"
   on storage.objects for select
   using (bucket_id = 'receipts' and auth.role() = 'authenticated');
 
+drop policy if exists "Authenticated users can delete own receipts" on storage.objects;
 create policy "Authenticated users can delete own receipts"
   on storage.objects for delete
   using (bucket_id = 'receipts' and auth.uid() = owner);
