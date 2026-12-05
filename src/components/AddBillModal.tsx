@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { Sparkles, Upload, X, FileText, Check } from 'lucide-react';
-import { CATEGORIES, type Category, type SplitMode } from '../types';
-import { CURRENCIES, toCents } from '../lib/currency';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Sparkles, Upload, X, FileText, Check, UserPlus } from 'lucide-react';
+import { CATEGORIES, type Category, type Expense, type SplitMode } from '../types';
+import { CURRENCIES, formatCents, toCents } from '../lib/currency';
 import { fileToBase64, parseReceiptWithAI } from '../lib/receiptAi';
 import { computeEqualSplits, computePercentageSplits } from '../lib/splits';
 import { useLedger } from '../lib/store';
@@ -9,14 +9,18 @@ import { useLedger } from '../lib/store';
 interface AddBillModalProps {
   open: boolean;
   onClose: () => void;
+  expenseToEdit?: Expense | null;
 }
 
-export function AddBillModal({ open, onClose }: AddBillModalProps) {
-  const { groups, members, activeGroupId, addExpense } = useLedger();
+export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillModalProps) {
+  const { groups, members, activeGroupId, addExpense, updateExpense, addMember } = useLedger();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [groupId, setGroupId] = useState(activeGroupId || groups[0]?.id || '');
-  const groupMembers = members.filter((m) => m.groupId === groupId);
+  const groupMembers = useMemo(
+    () => members.filter((m) => m.groupId === groupId),
+    [members, groupId]
+  );
 
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
@@ -38,44 +42,129 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
   const [exactAmounts, setExactAmounts] = useState<Record<string, string>>({});
   const [percentages, setPercentages] = useState<Record<string, string>>({});
 
+  // Inline friend add (for friends not using the app)
+  const [inlineFriendName, setInlineFriendName] = useState('');
+  const [addingFriend, setAddingFriend] = useState(false);
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    setError(null);
+    setAiNote(null);
+
+    if (expenseToEdit) {
+      setGroupId(expenseToEdit.groupId);
+      setTitle(expenseToEdit.title);
+      setMerchant(expenseToEdit.merchant ?? '');
+      setAmount(String(expenseToEdit.amountCents / 100));
+      setCurrency(expenseToEdit.currency);
+      setCategory(expenseToEdit.category);
+      setExpenseDate(expenseToEdit.expenseDate);
+      setPaidByMemberId(expenseToEdit.paidByMemberId);
+      setNotes(expenseToEdit.notes ?? '');
+      setReceiptFile(null);
+      setReceiptPreview(expenseToEdit.receiptUrl ?? null);
+      setAiParsed(expenseToEdit.aiParsed);
+
+      const hasPct = expenseToEdit.splits.some((s) => s.percentage != null);
+      const allEqual =
+        expenseToEdit.splits.length > 0 &&
+        expenseToEdit.splits.every(
+          (s) => Math.abs(s.amountCents - expenseToEdit.splits[0].amountCents) <= 1
+        );
+
+      if (hasPct) {
+        setSplitMode('percentage');
+        const pctMap: Record<string, string> = {};
+        for (const s of expenseToEdit.splits) {
+          pctMap[s.memberId] = String(s.percentage ?? 0);
+        }
+        setPercentages(pctMap);
+        setSelectedMemberIds(expenseToEdit.splits.map((s) => s.memberId));
+      } else if (allEqual) {
+        setSplitMode('equal');
+        setSelectedMemberIds(expenseToEdit.splits.map((s) => s.memberId));
+      } else {
+        setSplitMode('exact');
+        const exMap: Record<string, string> = {};
+        for (const s of expenseToEdit.splits) {
+          exMap[s.memberId] = String(s.amountCents / 100);
+        }
+        setExactAmounts(exMap);
+        setSelectedMemberIds(expenseToEdit.splits.map((s) => s.memberId));
+      }
+    } else {
       const targetGroup = activeGroupId || groups[0]?.id || '';
       setGroupId(targetGroup);
+      setTitle('');
+      setMerchant('');
+      setAmount('');
+      setCurrency('INR');
+      setCategory('Food & Dining');
+      setExpenseDate(new Date().toISOString().slice(0, 10));
+      setNotes('');
+      setReceiptFile(null);
+      setReceiptPreview(null);
+      setAiParsed(false);
+      setSplitMode('equal');
+      setExactAmounts({});
+      setPercentages({});
     }
-  }, [open, activeGroupId, groups]);
+  }, [open, expenseToEdit, activeGroupId, groups]);
 
   useEffect(() => {
-    const gms = members.filter((m) => m.groupId === groupId);
-    if (gms.length > 0) {
-      setPaidByMemberId((prev) => (gms.some((m) => m.id === prev) ? prev : gms[0].id));
-      setSelectedMemberIds(gms.map((m) => m.id));
+    if (!open) return;
+    if (groupMembers.length > 0) {
+      setPaidByMemberId((prev) =>
+        groupMembers.some((m) => m.id === prev) ? prev : groupMembers[0].id
+      );
+      if (!expenseToEdit) {
+        setSelectedMemberIds((prev) => {
+          const valid = prev.filter((id) => groupMembers.some((m) => m.id === id));
+          return valid.length > 0 ? valid : groupMembers.map((m) => m.id);
+        });
+      }
     }
-  }, [groupId, members]);
+  }, [open, groupId, groupMembers, expenseToEdit]);
 
   if (!open) return null;
 
-  const resetForm = () => {
-    setReceiptFile(null);
-    setReceiptPreview(null);
-    setParsing(false);
-    setAiParsed(false);
-    setAiNote(null);
-    setTitle('');
-    setMerchant('');
-    setAmount('');
-    setCurrency('INR');
-    setCategory('Food & Dining');
-    setExpenseDate(new Date().toISOString().slice(0, 10));
-    setNotes('');
-    setSplitMode('equal');
-    setExactAmounts({});
-    setPercentages({});
-    setError(null);
-  };
+  const totalCents = toCents(amount);
+
+  const liveSplitSummary = (() => {
+    if (totalCents <= 0) return null;
+    if (splitMode === 'equal') {
+      if (selectedMemberIds.length === 0) return 'Select at least 1 person';
+      const perPerson = Math.round(totalCents / selectedMemberIds.length);
+      return `${formatCents(perPerson, currency)} / person (${selectedMemberIds.length} ${
+        selectedMemberIds.length === 1 ? 'person' : 'people'
+      })`;
+    }
+    if (splitMode === 'exact') {
+      const sum = groupMembers.reduce(
+        (acc, m) => acc + toCents(exactAmounts[m.id] || '0'),
+        0
+      );
+      const diff = totalCents - sum;
+      return diff === 0
+        ? 'Exact total matched'
+        : diff > 0
+          ? `${formatCents(diff, currency)} remaining to allocate`
+          : `Over by ${formatCents(-diff, currency)}`;
+    }
+    const pctSum = groupMembers.reduce(
+      (acc, m) => acc + (parseFloat(percentages[m.id] || '0') || 0),
+      0
+    );
+    const diff = Math.round((100 - pctSum) * 10) / 10;
+    return Math.abs(diff) < 0.1
+      ? '100% allocated'
+      : diff > 0
+        ? `${diff}% remaining`
+        : `Over by ${-diff}%`;
+  })();
 
   const handleFileChange = async (file: File | null) => {
     if (!file) return;
@@ -111,6 +200,22 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
       }
     } catch {
       setError('Could not read the selected file.');
+    }
+  };
+
+  const handleInlineAddFriend = async () => {
+    const trimmed = inlineFriendName.trim();
+    if (!trimmed || !groupId) return;
+    setAddingFriend(true);
+    setError(null);
+    try {
+      const created = await addMember(groupId, trimmed);
+      setSelectedMemberIds((prev) => [...prev, created.id]);
+      setInlineFriendName('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add friend');
+    } finally {
+      setAddingFriend(false);
     }
   };
 
@@ -158,7 +263,7 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
 
     setSaving(true);
     try {
-      await addExpense({
+      const payload = {
         groupId,
         title: title.trim(),
         merchant: merchant.trim() || undefined,
@@ -171,8 +276,12 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
         receiptFile,
         aiParsed,
         notes: notes.trim() || undefined,
-      });
-      resetForm();
+      };
+      if (expenseToEdit) {
+        await updateExpense(expenseToEdit.id, payload);
+      } else {
+        await addExpense(payload);
+      }
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save bill');
@@ -192,8 +301,12 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-stone-100">
           <div>
-            <h2 className="text-base font-semibold text-stone-900">Add bill</h2>
-            <p className="text-xs text-stone-500">Upload a receipt for AI scan or enter manually</p>
+            <h2 className="text-base font-semibold text-stone-900">
+              {expenseToEdit ? 'Edit bill' : 'Add bill'}
+            </h2>
+            <p className="text-xs text-stone-500">
+              Upload a receipt or enter manually &amp; split with anyone
+            </p>
           </div>
           <button
             type="button"
@@ -214,7 +327,7 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
               className="hidden"
               onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
             />
-            {!receiptFile ? (
+            {!receiptFile && !receiptPreview ? (
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -235,7 +348,7 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
             ) : (
               <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-stone-200 bg-stone-50">
                 <div className="flex items-center gap-3 min-w-0">
-                  {receiptPreview && !receiptFile.type.includes('pdf') ? (
+                  {receiptPreview && !receiptFile?.type.includes('pdf') ? (
                     <img
                       src={receiptPreview}
                       alt="Receipt preview"
@@ -247,7 +360,9 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
                     </div>
                   )}
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-stone-800 truncate">{receiptFile.name}</p>
+                    <p className="text-xs font-medium text-stone-800 truncate">
+                      {receiptFile?.name ?? 'Attached receipt'}
+                    </p>
                     <p className="text-[11px] text-stone-500 flex items-center gap-1">
                       {parsing ? (
                         <>
@@ -265,15 +380,10 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setReceiptFile(null);
-                    setReceiptPreview(null);
-                    setAiParsed(false);
-                    setAiNote(null);
-                  }}
-                  className="text-xs text-stone-500 hover:text-stone-900 px-2 py-1 cursor-pointer"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="text-xs text-stone-600 hover:text-stone-900 px-2 py-1 cursor-pointer"
                 >
-                  Remove
+                  Replace
                 </button>
               </div>
             )}
@@ -287,7 +397,8 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
               <select
                 value={groupId}
                 onChange={(e) => setGroupId(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white focus:outline-none focus:ring-2 focus:ring-stone-900/10"
+                disabled={Boolean(expenseToEdit)}
+                className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white focus:outline-none focus:ring-2 focus:ring-stone-900/10 disabled:opacity-60"
               >
                 {groups.map((g) => (
                   <option key={g.id} value={g.id}>
@@ -339,7 +450,7 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
 
           {/* Amount, Currency, Date */}
           <div className="grid grid-cols-3 gap-2.5">
-            <div className="col-span-1">
+            <div>
               <label className="block text-xs font-medium text-stone-600 mb-1">Currency</label>
               <select
                 value={currency}
@@ -353,7 +464,7 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
                 ))}
               </select>
             </div>
-            <div className="col-span-1">
+            <div>
               <label className="block text-xs font-medium text-stone-600 mb-1">Amount *</label>
               <input
                 type="number"
@@ -366,7 +477,7 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
                 className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-stone-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-stone-900/10"
               />
             </div>
-            <div className="col-span-1">
+            <div>
               <label className="block text-xs font-medium text-stone-600 mb-1">Date</label>
               <input
                 type="date"
@@ -393,43 +504,52 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
             </select>
           </div>
 
-          {/* Split Section */}
-          {groupMembers.length > 1 && (
-            <div className="pt-2 border-t border-stone-100">
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-xs font-medium text-stone-700">Split</label>
-                <div className="inline-flex rounded-lg bg-stone-100 p-0.5 text-xs">
-                  {(['equal', 'exact', 'percentage'] as SplitMode[]).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setSplitMode(m)}
-                      className={`px-2.5 py-1 rounded-md capitalize transition cursor-pointer ${
-                        splitMode === m
-                          ? 'bg-white text-stone-900 shadow-2xs font-medium'
-                          : 'text-stone-500 hover:text-stone-800'
-                      }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
+          {/* Split Section — Always visible, with inline Add Friend */}
+          <div className="pt-3 border-t border-stone-100 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div>
+                <label className="text-xs font-medium text-stone-700">Split bill</label>
+                {liveSplitSummary && (
+                  <p className="text-[11px] text-stone-500">{liveSplitSummary}</p>
+                )}
               </div>
+              <div className="inline-flex rounded-lg bg-stone-100 p-0.5 text-xs">
+                {(['equal', 'exact', 'percentage'] as SplitMode[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setSplitMode(m)}
+                    className={`px-2.5 py-1 rounded-md capitalize transition cursor-pointer ${
+                      splitMode === m
+                        ? 'bg-white text-stone-900 shadow-2xs font-medium'
+                        : 'text-stone-500 hover:text-stone-800'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-              <div className="space-y-1.5">
-                {groupMembers.map((m) => {
-                  const checked = selectedMemberIds.includes(m.id);
-                  return (
-                    <div
-                      key={m.id}
-                      className="flex items-center justify-between py-1.5 px-2.5 rounded-xl bg-stone-50/70"
-                    >
-                      {splitMode === 'equal' ? (
-                        <button
-                          type="button"
-                          onClick={() => toggleMember(m.id)}
-                          className="flex items-center gap-2.5 text-sm text-stone-800 w-full text-left cursor-pointer"
-                        >
+            <div className="space-y-1.5">
+              {groupMembers.map((m) => {
+                const checked = selectedMemberIds.includes(m.id);
+                const equalShareCents =
+                  splitMode === 'equal' && checked && selectedMemberIds.length > 0 && totalCents > 0
+                    ? Math.round(totalCents / selectedMemberIds.length)
+                    : 0;
+                return (
+                  <div
+                    key={m.id}
+                    className="flex items-center justify-between py-1.5 px-2.5 rounded-xl bg-stone-50/70"
+                  >
+                    {splitMode === 'equal' ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleMember(m.id)}
+                        className="flex items-center justify-between w-full text-left cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 text-sm text-stone-800">
                           <span
                             className={`w-4 h-4 rounded-md border flex items-center justify-center transition ${
                               checked
@@ -440,35 +560,73 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
                             {checked && <Check className="w-3 h-3" />}
                           </span>
                           <span>{m.name}</span>
-                        </button>
-                      ) : (
-                        <>
-                          <span className="text-sm text-stone-800">{m.name}</span>
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            placeholder={splitMode === 'percentage' ? '%' : '0.00'}
-                            value={
-                              splitMode === 'exact'
-                                ? exactAmounts[m.id] ?? ''
-                                : percentages[m.id] ?? ''
-                            }
-                            onChange={(e) =>
-                              splitMode === 'exact'
-                                ? setExactAmounts((p) => ({ ...p, [m.id]: e.target.value }))
-                                : setPercentages((p) => ({ ...p, [m.id]: e.target.value }))
-                            }
-                            className="w-24 px-2.5 py-1 text-right text-sm rounded-lg border border-stone-200 bg-white focus:outline-none"
-                          />
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                          {!m.userId && (
+                            <span className="text-[10px] text-stone-400">guest</span>
+                          )}
+                        </span>
+                        {equalShareCents > 0 && (
+                          <span className="text-xs tabular-nums text-stone-500">
+                            {formatCents(equalShareCents, currency)}
+                          </span>
+                        )}
+                      </button>
+                    ) : (
+                      <>
+                        <span className="text-sm text-stone-800">
+                          {m.name}
+                          {!m.userId && (
+                            <span className="ml-1.5 text-[10px] text-stone-400">guest</span>
+                          )}
+                        </span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder={splitMode === 'percentage' ? '%' : '0.00'}
+                          value={
+                            splitMode === 'exact'
+                              ? exactAmounts[m.id] ?? ''
+                              : percentages[m.id] ?? ''
+                          }
+                          onChange={(e) =>
+                            splitMode === 'exact'
+                              ? setExactAmounts((p) => ({ ...p, [m.id]: e.target.value }))
+                              : setPercentages((p) => ({ ...p, [m.id]: e.target.value }))
+                          }
+                          className="w-24 px-2.5 py-1 text-right text-sm rounded-lg border border-stone-200 bg-white focus:outline-none"
+                        />
+                      </>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-          )}
+
+            {/* Inline Add Friend (works for friends not using the app) */}
+            <div className="flex gap-2 pt-1">
+              <input
+                type="text"
+                value={inlineFriendName}
+                onChange={(e) => setInlineFriendName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleInlineAddFriend();
+                  }
+                }}
+                placeholder="Add friend by name (no app needed)..."
+                className="flex-1 px-3 py-1.5 text-xs rounded-xl border border-stone-200 bg-stone-50/50 focus:bg-white focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={addingFriend || !inlineFriendName.trim()}
+                onClick={handleInlineAddFriend}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40 cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" /> Add
+              </button>
+            </div>
+          </div>
 
           {/* Notes */}
           <div>
@@ -501,7 +659,7 @@ export function AddBillModal({ open, onClose }: AddBillModalProps) {
               disabled={saving || parsing}
               className="px-5 py-2 rounded-xl bg-stone-900 text-stone-50 text-sm font-medium hover:bg-stone-800 transition disabled:opacity-50 cursor-pointer"
             >
-              {saving ? 'Saving...' : 'Save bill'}
+              {saving ? 'Saving...' : expenseToEdit ? 'Update bill' : 'Save bill'}
             </button>
           </div>
         </form>

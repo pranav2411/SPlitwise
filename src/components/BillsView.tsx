@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react';
-import { FileText, Image, Search, Sparkles, Trash2 } from 'lucide-react';
+import { FileText, Image, Pencil, Search, Sparkles, Trash2 } from 'lucide-react';
 import { CATEGORIES, type Expense } from '../types';
 import { formatCents } from '../lib/currency';
 import { useLedger } from '../lib/store';
 import { ReceiptViewerModal } from './ReceiptViewerModal';
 
-export function BillsView() {
+interface BillsViewProps {
+  onEditBill: (expense: Expense) => void;
+}
+
+export function BillsView({ onEditBill }: BillsViewProps) {
   const { expenses, members, activeGroupId, deleteExpense } = useLedger();
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
@@ -85,6 +89,14 @@ export function BillsView() {
           {filtered.map((exp) => {
             const payerName = memberMap[exp.paidByMemberId] ?? 'Someone';
             const isPdf = exp.receiptMime?.includes('pdf');
+            const splitCount = exp.splits.length;
+            const splitLabel =
+              splitCount > 1
+                ? `Split ${splitCount} ways (${exp.splits
+                    .map((s) => `${memberMap[s.memberId] ?? '?'}: ${formatCents(s.amountCents, exp.currency)}`)
+                    .join(', ')})`
+                : null;
+
             return (
               <div
                 key={exp.id}
@@ -106,9 +118,12 @@ export function BillsView() {
                     {exp.expenseDate} · {exp.category}
                     {exp.merchant ? ` · ${exp.merchant}` : ''} · Paid by {payerName}
                   </p>
+                  {splitLabel && (
+                    <p className="text-[11px] text-stone-400 mt-0.5 truncate">{splitLabel}</p>
+                  )}
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {exp.receiptUrl && (
                     <button
                       type="button"
@@ -119,9 +134,17 @@ export function BillsView() {
                       {isPdf ? <FileText className="w-4 h-4" /> : <Image className="w-4 h-4" />}
                     </button>
                   )}
-                  <span className="text-sm font-semibold tabular-nums text-stone-900 min-w-[72px] text-right">
+                  <span className="text-sm font-semibold tabular-nums text-stone-900 min-w-[68px] text-right">
                     {formatCents(exp.amountCents, exp.currency)}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => onEditBill(exp)}
+                    className="p-1.5 rounded-lg text-stone-400 hover:text-stone-900 hover:bg-stone-100 transition cursor-pointer"
+                    title="Edit bill & splits"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => deleteExpense(exp.id)}

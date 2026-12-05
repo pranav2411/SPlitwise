@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { BarChart3, Plus, Receipt, Settings, Users } from 'lucide-react';
+import { BarChart3, Plus, Receipt, Settings, Users, X } from 'lucide-react';
+import type { Expense } from './types';
 import { AddBillModal } from './components/AddBillModal';
 import { AnalysisView } from './components/AnalysisView';
 import { AuthScreen } from './components/AuthScreen';
@@ -11,9 +12,11 @@ import { LedgerProvider, useLedger } from './lib/store';
 type Tab = 'bills' | 'splits' | 'analysis';
 
 function LedgerShell() {
-  const { mode, loading, user, groups, activeGroupId, setActiveGroupId } = useLedger();
+  const { mode, loading, error, clearError, user, groups, activeGroupId, setActiveGroupId } =
+    useLedger();
   const [tab, setTab] = useState<Tab>('bills');
-  const [addOpen, setAddOpen] = useState(false);
+  const [billModalOpen, setBillModalOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   if (loading) {
@@ -33,6 +36,16 @@ function LedgerShell() {
     { id: 'splits', label: 'Splits', icon: Users },
     { id: 'analysis', label: 'Analysis', icon: BarChart3 },
   ];
+
+  const openNewBill = () => {
+    setEditingExpense(null);
+    setBillModalOpen(true);
+  };
+
+  const openEditBill = (exp: Expense) => {
+    setEditingExpense(exp);
+    setBillModalOpen(true);
+  };
 
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900 pb-24 sm:pb-12">
@@ -65,7 +78,7 @@ function LedgerShell() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setAddOpen(true)}
+              onClick={openNewBill}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-900 text-stone-50 text-xs font-medium hover:bg-stone-800 transition cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" /> Add bill
@@ -108,8 +121,21 @@ function LedgerShell() {
       </header>
 
       {/* Main Content */}
-      <main className="max-w-3xl mx-auto px-4 pt-5">
-        {tab === 'bills' && <BillsView />}
+      <main className="max-w-3xl mx-auto px-4 pt-5 space-y-4">
+        {error && (
+          <div className="flex items-center justify-between gap-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={clearError}
+              className="p-1 rounded hover:bg-rose-100 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {tab === 'bills' && <BillsView onEditBill={openEditBill} />}
         {tab === 'splits' && <SplitsView />}
         {tab === 'analysis' && <AnalysisView />}
       </main>
@@ -135,7 +161,11 @@ function LedgerShell() {
         })}
       </nav>
 
-      <AddBillModal open={addOpen} onClose={() => setAddOpen(false)} />
+      <AddBillModal
+        open={billModalOpen}
+        onClose={() => setBillModalOpen(false)}
+        expenseToEdit={editingExpense}
+      />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );

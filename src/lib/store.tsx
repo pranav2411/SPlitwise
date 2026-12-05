@@ -39,6 +39,8 @@ export interface AddSettlementInput {
 interface LedgerContextValue {
   mode: 'cloud' | 'demo';
   loading: boolean;
+  error: string | null;
+  clearError: () => void;
   user: UserProfile | null;
   groups: Group[];
   members: GroupMember[];
@@ -51,7 +53,9 @@ interface LedgerContextValue {
   signOut: () => Promise<void>;
   createGroup: (name: string) => Promise<Group>;
   addMember: (groupId: string, name: string, email?: string) => Promise<GroupMember>;
+  deleteMember: (memberId: string) => Promise<void>;
   addExpense: (input: AddExpenseInput) => Promise<void>;
+  updateExpense: (expenseId: string, input: AddExpenseInput) => Promise<void>;
   deleteExpense: (expenseId: string) => Promise<void>;
   recordSettlement: (input: AddSettlementInput) => Promise<void>;
   resetDemoData: () => void;
@@ -80,6 +84,8 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   const mode: 'cloud' | 'demo' = isSupabaseConfigured ? 'cloud' : 'demo';
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const clearError = useCallback(() => setError(null), []);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
   const [members, setMembers] = useState<GroupMember[]>([]);
@@ -121,6 +127,14 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         .order('created_at', { ascending: false }),
       supabase.from('settlements').select('*').order('settled_at', { ascending: false }),
     ]);
+
+    const firstErr = grpRes.error || memRes.error || expRes.error || setRes.error;
+    if (firstErr) {
+      setError(`Database error: ${firstErr.message}. Make sure supabase/schema.sql has been run.`);
+      setLoading(false);
+      return;
+    }
+    setError(null);
 
     let loadedGroups: Group[] = (grpRes.data ?? []).map((g) => ({
       id: g.id,
@@ -501,6 +515,126 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     await refresh();
   };
 
+  const updateExpense = async (expenseId: string, input: AddExpenseInput): Promise<void> => {
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      const existing = state.expenses.find((e) => e.id === expenseId);
+      if (!existing) throw new Error('Expense not found');
+
+      let receiptUrl = existing.receiptUrl ?? null;
+      let receiptMime = existing.receiptMime ?? null;
+      if (input.receiptFile) {
+        const { dataUrl } = await fileToBase64(input.receiptFile);
+        receiptUrl = dataUrl;
+        receiptMime = input.receiptFile.type;
+      }
+
+      const updated: Expense = {
+        ...existing,
+        groupId: input.groupId,
+        title: input.title,
+        merchant: input.merchant || null,
+        amountCents: input.amountCents,
+        currency: input.currency,
+        category: input.category,
+        expenseDate: input.expenseDate,
+        paidByMemberId: input.paidByMemberId,
+        receiptUrl,
+        receiptMime,
+        aiParsed: Boolean(input.aiParsed ?? existing.aiParsed),
+        notes: input.notes || null,
+        splits: input.splits.map((s) => ({
+          id: `sp-${crypto.randomUUID()}`,
+          expenseId,
+          memberId: s.memberId,
+          amountCents: s.amountCents,
+          percentage: s.percentage ?? null,
+        })),
+      };
+
+      saveLocalState({
+        ...state,
+        expenses: state.expenses.map((e) => (e.id === expenseId ? updated : e)),
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase || !user) throw new Error('Not signed in');
+    const existing = expenses.find((e) => e.id === expenseId);
+    let receiptPath = existing?.receiptPath ?? null;
+    let receiptMime = existing?.receiptMime ?? null;
+
+    if (input.receiptFile) {
+      const ext = input.receiptFile.name.split('.').pop() || 'bin';
+      const path = `${user.id}/${crypto.randomUUID()}.${ext}`;
+      const { error: uploadErr } = await supabase.storage
+        .from('receipts')
+        .upload(path, input.receiptFile, { contentType: input.receiptFile.type });
+      if (uploadErr) throw uploadErr;
+      receiptPath = path;
+      receiptMime = input.receiptFile.type;
+    }
+
+    const { error: expErr } = await supabase
+      .from('expenses')
+      .update({
+        group_id: input.groupId,
+        title: input.title,
+        merchant: input.merchant || null,
+        amount_cents: input.amountCents,
+        currency: input.currency,
+        category: input.category,
+        expense_date: input.expenseDate,
+        paid_by_member_id: input.paidByMemberId,
+        receipt_path: receiptPath,
+        receipt_mime: receiptMime,
+        notes: input.notes || null,
+      })
+      .eq('id', expenseId);
+
+    if (expErr) throw expErr;
+
+    await supabase.from('expense_splits').delete().eq('expense_id', expenseId);
+    const splitRows = input.splits.map((s) => ({
+      expense_id: expenseId,
+      member_id: s.memberId,
+      amount_cents: s.amountCents,
+      percentage: s.percentage ?? null,
+    }));
+    const { error: splitErr } = await supabase.from('expense_splits').insert(splitRows);
+    if (splitErr) throw splitErr;
+
+    await refresh();
+  };
+
+  const deleteMember = async (memberId: string): Promise<void> => {
+    const usedInExpenses = expenses.some(
+      (e) => e.paidByMemberId === memberId || e.splits.some((s) => s.memberId === memberId)
+    );
+    const usedInSettlements = settlements.some(
+      (s) => s.fromMemberId === memberId || s.toMemberId === memberId
+    );
+    if (usedInExpenses || usedInSettlements) {
+      throw new Error('Cannot remove a person who is part of existing bills or settlements.');
+    }
+
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      saveLocalState({
+        ...state,
+        members: state.members.filter((m) => m.id !== memberId),
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase) return;
+    const { error: delErr } = await supabase.from('group_members').delete().eq('id', memberId);
+    if (delErr) throw delErr;
+    await refresh();
+  };
+
   const deleteExpense = async (expenseId: string): Promise<void> => {
     if (mode === 'demo') {
       const state = loadLocalState();
@@ -566,6 +700,8 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       value={{
         mode,
         loading,
+        error,
+        clearError,
         user,
         groups,
         members,
@@ -578,7 +714,9 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         signOut,
         createGroup,
         addMember,
+        deleteMember,
         addExpense,
+        updateExpense,
         deleteExpense,
         recordSettlement,
         resetDemoData,
