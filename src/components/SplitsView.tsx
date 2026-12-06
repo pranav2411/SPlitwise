@@ -7,6 +7,7 @@ import {
   ChevronUp,
   Copy,
   Plus,
+  RotateCcw,
   Trash2,
   UserPlus,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ export function SplitsView() {
     deleteMember,
     createGroup,
     recordSettlement,
+    deleteSettlement,
     showToast,
   } = useLedger();
 
@@ -186,6 +188,18 @@ export function SplitsView() {
       setCustomSettleAmount('');
     } catch (err) {
       showToast(getErrorMessage(err, 'Failed to record settlement'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevertSettlement = async (settlementId: string) => {
+    setBusy(true);
+    try {
+      await deleteSettlement(settlementId);
+      showToast('Settlement reverted', 'success');
+    } catch (err) {
+      showToast(getErrorMessage(err, 'Failed to revert settlement'), 'error');
     } finally {
       setBusy(false);
     }
@@ -523,8 +537,8 @@ export function SplitsView() {
           <h3 className="text-sm font-semibold text-stone-900 mb-3">Settlement history</h3>
           <div className="divide-y divide-stone-100">
             {groupSettlements.map((s) => (
-              <div key={s.id} className="py-2.5 flex items-center justify-between text-xs">
-                <span className="text-stone-600">
+              <div key={s.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                <span className="text-stone-600 min-w-0 truncate">
                   <strong className="font-medium text-stone-900">
                     {memberMap[s.fromMemberId] ?? 'Member'}
                   </strong>{' '}
@@ -535,9 +549,20 @@ export function SplitsView() {
                   {' · '}
                   {s.settledAt.slice(0, 10)}
                 </span>
-                <span className="font-semibold tabular-nums text-stone-900">
-                  {formatCents(s.amountCents, primaryCurrency)}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-semibold tabular-nums text-stone-900">
+                    {formatCents(s.amountCents, primaryCurrency)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleRevertSettlement(s.id)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-stone-200 text-stone-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition disabled:opacity-40 cursor-pointer"
+                    title="Revert settlement"
+                  >
+                    <RotateCcw className="w-3 h-3" /> Revert
+                  </button>
+                </div>
               </div>
             ))}
           </div>

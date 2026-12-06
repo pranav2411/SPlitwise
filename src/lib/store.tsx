@@ -76,6 +76,7 @@ interface LedgerContextValue {
   updateExpense: (expenseId: string, input: AddExpenseInput) => Promise<void>;
   deleteExpense: (expenseId: string) => Promise<void>;
   recordSettlement: (input: AddSettlementInput) => Promise<void>;
+  deleteSettlement: (settlementId: string) => Promise<void>;
   resetDemoData: () => void;
   refresh: () => Promise<void>;
 }
@@ -718,6 +719,26 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     await refresh();
   };
 
+  const deleteSettlement = async (settlementId: string): Promise<void> => {
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      saveLocalState({
+        ...state,
+        settlements: state.settlements.filter((s) => s.id !== settlementId),
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase) return;
+    const { error: delErr } = await supabase
+      .from('settlements')
+      .delete()
+      .eq('id', settlementId);
+    if (delErr) throw delErr;
+    await refresh();
+  };
+
   const resetDemoData = () => {
     const seed = createSeedData();
     saveLocalState(seed);
@@ -751,6 +772,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         updateExpense,
         deleteExpense,
         recordSettlement,
+        deleteSettlement,
         resetDemoData,
         refresh,
       }}
