@@ -247,14 +247,12 @@ create policy "Users can manage own savings transactions"
 
 -- 9. Explicit Schema & Table Grants (RLS still restricts row access)
 grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on table
-  public.profiles,
-  public.groups,
-  public.group_members,
-  public.expenses,
-  public.expense_splits,
-  public.settlements,
-  public.savings_accounts,
-  public.savings_transactions
-to authenticated;
+grant select, insert, update, delete on table public.profiles to authenticated;
+grant select, insert, update, delete on table public.groups to authenticated;
+grant select, insert, update, delete on table public.group_members to authenticated;
+grant select, insert, update, delete on table public.expenses to authenticated;
+grant select, insert, update, delete on table public.expense_splits to authenticated;
+grant select, insert, update, delete on table public.settlements to authenticated;
+grant select, insert, update, delete on table public.savings_accounts to authenticated;
+grant select, insert, update, delete on table public.savings_transactions to authenticated;
 grant execute on function public.is_group_member(uuid) to authenticated;
