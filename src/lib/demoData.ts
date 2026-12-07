@@ -1,4 +1,12 @@
-import type { Expense, Group, GroupMember, Settlement, UserProfile } from '../types';
+import type {
+  Expense,
+  Group,
+  GroupMember,
+  SavingsAccount,
+  SavingsTransaction,
+  Settlement,
+  UserProfile,
+} from '../types';
 
 export interface LocalLedgerState {
   profile: UserProfile;
@@ -6,6 +14,8 @@ export interface LocalLedgerState {
   members: GroupMember[];
   expenses: Expense[];
   settlements: Settlement[];
+  savingsAccounts?: SavingsAccount[];
+  savingsTransactions?: SavingsTransaction[];
 }
 
 function isoDateDaysAgo(days: number): string {
@@ -55,6 +65,7 @@ export function createSeedData(): LocalLedgerState {
         id: 'exp-1',
         groupId: group1Id,
         createdBy: userId,
+        entryType: 'expense',
         title: 'Weekly Groceries',
         merchant: 'Nature’s Basket',
         amountCents: 246000,
@@ -75,6 +86,7 @@ export function createSeedData(): LocalLedgerState {
         id: 'exp-2',
         groupId: group1Id,
         createdBy: userId,
+        entryType: 'expense',
         title: 'Electricity Bill',
         merchant: 'BESCOM',
         amountCents: 189000,
@@ -95,6 +107,7 @@ export function createSeedData(): LocalLedgerState {
         id: 'exp-3',
         groupId: group1Id,
         createdBy: userId,
+        entryType: 'expense',
         title: 'Friday Thai Dinner',
         merchant: 'Nara Thai',
         amountCents: 315000,
@@ -115,6 +128,7 @@ export function createSeedData(): LocalLedgerState {
         id: 'exp-4',
         groupId: group2Id,
         createdBy: userId,
+        entryType: 'expense',
         title: 'Airport Cab',
         merchant: 'Uber',
         amountCents: 94000,
@@ -132,6 +146,7 @@ export function createSeedData(): LocalLedgerState {
         id: 'exp-5',
         groupId: group2Id,
         createdBy: userId,
+        entryType: 'expense',
         title: 'Pharmacy & Vitamins',
         merchant: 'Apollo Pharmacy',
         amountCents: 68000,
@@ -147,5 +162,27 @@ export function createSeedData(): LocalLedgerState {
       },
     ],
     settlements: [],
+    savingsAccounts: [
+      {
+        id: 'sav-1',
+        userId,
+        name: 'Emergency Fund',
+        currency: 'INR',
+        targetCents: 5000000,
+        createdAt: new Date().toISOString(),
+      },
+    ],
+    savingsTransactions: [
+      {
+        id: 'stx-1',
+        accountId: 'sav-1',
+        userId,
+        type: 'deposit',
+        amountCents: 1500000,
+        reason: 'Initial savings',
+        txDate: isoDateDaysAgo(10),
+        createdAt: new Date().toISOString(),
+      },
+    ],
   };
 }

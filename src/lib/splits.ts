@@ -15,6 +15,7 @@ export function computeMemberBalances(
   }
 
   for (const exp of expenses) {
+    if (exp.entryType === 'income') continue;
     if (net[exp.paidByMemberId] === undefined) net[exp.paidByMemberId] = 0;
     net[exp.paidByMemberId] += exp.amountCents;
 

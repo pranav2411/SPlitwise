@@ -1,16 +1,17 @@
 import { useState } from 'react';
-import { BarChart3, Plus, Receipt, Settings, Users, X } from 'lucide-react';
+import { BarChart3, PiggyBank, Plus, Receipt, Settings, Users, X } from 'lucide-react';
 import type { Expense } from './types';
 import { AddBillModal } from './components/AddBillModal';
 import { AnalysisView } from './components/AnalysisView';
 import { AuthScreen } from './components/AuthScreen';
 import { BillsView } from './components/BillsView';
+import { SavingsView } from './components/SavingsView';
 import { SettingsModal } from './components/SettingsModal';
 import { SelectSheet } from './components/SelectSheet';
 import { SplitsView } from './components/SplitsView';
 import { LedgerProvider, useLedger } from './lib/store';
 
-type Tab = 'bills' | 'splits' | 'analysis';
+type Tab = 'bills' | 'splits' | 'savings' | 'analysis';
 
 function LedgerShell() {
   const { mode, loading, toast, dismissToast, user, groups, activeGroupId, setActiveGroupId } =
@@ -35,6 +36,7 @@ function LedgerShell() {
   const navItems: Array<{ id: Tab; label: string; icon: typeof Receipt }> = [
     { id: 'bills', label: 'Bills', icon: Receipt },
     { id: 'splits', label: 'Splits', icon: Users },
+    { id: 'savings', label: 'Savings', icon: PiggyBank },
     { id: 'analysis', label: 'Analysis', icon: BarChart3 },
   ];
 
@@ -122,11 +124,12 @@ function LedgerShell() {
       <main className="max-w-3xl mx-auto px-4 pt-5 space-y-4">
         {tab === 'bills' && <BillsView onEditBill={openEditBill} />}
         {tab === 'splits' && <SplitsView />}
+        {tab === 'savings' && <SavingsView />}
         {tab === 'analysis' && <AnalysisView />}
       </main>
 
       {/* Floating Mobile Bottom Navigation */}
-      <nav className="sm:hidden fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-6 right-6 max-w-xs mx-auto z-30 bg-white/95 backdrop-blur-md border border-stone-200/80 rounded-full shadow-lg shadow-stone-900/10 px-2 py-1.5 flex items-center justify-around">
+      <nav className="sm:hidden fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-5 right-5 max-w-sm mx-auto z-30 bg-white/95 backdrop-blur-md border border-stone-200/80 rounded-full shadow-lg shadow-stone-900/10 px-2 py-1.5 flex items-center justify-around">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -135,7 +138,7 @@ function LedgerShell() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`flex flex-col items-center gap-0.5 px-4 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
+              className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
                 active ? 'text-stone-900 bg-stone-100' : 'text-stone-400 hover:text-stone-600'
               }`}
             >

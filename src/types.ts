@@ -10,7 +10,18 @@ export const CATEGORIES = [
   'Other',
 ] as const;
 
-export type Category = (typeof CATEGORIES)[number];
+export const INCOME_CATEGORIES = [
+  'Gift',
+  'Salary / Stipend',
+  'Refund',
+  'Cashback',
+  'Freelance',
+  'Other',
+] as const;
+
+export type Category = (typeof CATEGORIES)[number] | (typeof INCOME_CATEGORIES)[number];
+
+export type EntryType = 'expense' | 'income';
 
 export type SplitMode = 'equal' | 'exact' | 'percentage';
 
@@ -47,6 +58,7 @@ export interface Expense {
   id: string;
   groupId: string;
   createdBy: string;
+  entryType: EntryType;
   title: string;
   merchant?: string | null;
   amountCents: number;
@@ -71,6 +83,26 @@ export interface Settlement {
   amountCents: number;
   note?: string | null;
   settledAt: string;
+}
+
+export interface SavingsAccount {
+  id: string;
+  userId: string;
+  name: string;
+  currency: string;
+  targetCents?: number | null;
+  createdAt: string;
+}
+
+export interface SavingsTransaction {
+  id: string;
+  accountId: string;
+  userId: string;
+  type: 'deposit' | 'withdraw';
+  amountCents: number;
+  reason?: string | null;
+  txDate: string; // YYYY-MM-DD
+  createdAt: string;
 }
 
 export interface ParsedReceipt {

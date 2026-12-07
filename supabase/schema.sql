@@ -111,8 +111,12 @@ create table if not exists public.expenses (
   receipt_mime text,
   ai_parsed boolean not null default false,
   notes text,
+  entry_type text not null default 'expense' check (entry_type in ('expense', 'income')),
   created_at timestamptz not null default now()
 );
+
+alter table public.expenses
+  add column if not exists entry_type text not null default 'expense';
 
 alter table public.expenses enable row level security;
 
@@ -204,7 +208,44 @@ create policy "Authenticated users can delete own receipts"
   on storage.objects for delete
   using (bucket_id = 'receipts' and auth.uid() = owner);
 
--- 8. Explicit Schema & Table Grants (RLS still restricts row access)
+-- 8. Personal Savings Accounts & Transactions
+create table if not exists public.savings_accounts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  currency text not null default 'INR',
+  target_cents bigint,
+  created_at timestamptz not null default now()
+);
+
+alter table public.savings_accounts enable row level security;
+
+drop policy if exists "Users can manage own savings accounts" on public.savings_accounts;
+create policy "Users can manage own savings accounts"
+  on public.savings_accounts for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+create table if not exists public.savings_transactions (
+  id uuid primary key default gen_random_uuid(),
+  account_id uuid not null references public.savings_accounts(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  type text not null check (type in ('deposit', 'withdraw')),
+  amount_cents bigint not null check (amount_cents > 0),
+  reason text,
+  tx_date date not null default current_date,
+  created_at timestamptz not null default now()
+);
+
+alter table public.savings_transactions enable row level security;
+
+drop policy if exists "Users can manage own savings transactions" on public.savings_transactions;
+create policy "Users can manage own savings transactions"
+  on public.savings_transactions for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- 9. Explicit Schema & Table Grants (RLS still restricts row access)
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on table
   public.profiles,
@@ -212,6 +253,8 @@ grant select, insert, update, delete on table
   public.group_members,
   public.expenses,
   public.expense_splits,
-  public.settlements
+  public.settlements,
+  public.savings_accounts,
+  public.savings_transactions
 to authenticated;
 grant execute on function public.is_group_member(uuid) to authenticated;

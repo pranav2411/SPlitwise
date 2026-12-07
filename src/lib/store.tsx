@@ -1,9 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type {
   Category,
+  EntryType,
   Expense,
   Group,
   GroupMember,
+  SavingsAccount,
+  SavingsTransaction,
   Settlement,
   UserProfile,
 } from '../types';
@@ -24,6 +27,7 @@ export function getErrorMessage(err: unknown, fallback = 'Something went wrong')
 
 export interface AddExpenseInput {
   groupId: string;
+  entryType?: EntryType;
   title: string;
   merchant?: string;
   amountCents: number;
@@ -64,6 +68,8 @@ interface LedgerContextValue {
   members: GroupMember[];
   expenses: Expense[];
   settlements: Settlement[];
+  savingsAccounts: SavingsAccount[];
+  savingsTransactions: SavingsTransaction[];
   activeGroupId: string | null;
   setActiveGroupId: (id: string | null) => void;
   signInWithPassword: (email: string, password: string) => Promise<void>;
@@ -77,6 +83,16 @@ interface LedgerContextValue {
   deleteExpense: (expenseId: string) => Promise<void>;
   recordSettlement: (input: AddSettlementInput) => Promise<void>;
   deleteSettlement: (settlementId: string) => Promise<void>;
+  createSavingsAccount: (name: string, currency: string, targetCents?: number | null) => Promise<void>;
+  deleteSavingsAccount: (accountId: string) => Promise<void>;
+  addSavingsTransaction: (
+    accountId: string,
+    type: 'deposit' | 'withdraw',
+    amountCents: number,
+    reason?: string,
+    txDate?: string
+  ) => Promise<void>;
+  deleteSavingsTransaction: (txId: string) => Promise<void>;
   resetDemoData: () => void;
   refresh: () => Promise<void>;
 }
@@ -119,6 +135,8 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   const [members, setMembers] = useState<GroupMember[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [savingsAccounts, setSavingsAccounts] = useState<SavingsAccount[]>([]);
+  const [savingsTransactions, setSavingsTransactions] = useState<SavingsTransaction[]>([]);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
 
   const loadDemo = useCallback(() => {
@@ -126,8 +144,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     setUser(state.profile);
     setGroups(state.groups);
     setMembers(state.members);
-    setExpenses(state.expenses);
+    setExpenses(
+      state.expenses.map((e) => ({ ...e, entryType: e.entryType ?? 'expense' }))
+    );
     setSettlements(state.settlements);
+    setSavingsAccounts(state.savingsAccounts ?? []);
+    setSavingsTransactions(state.savingsTransactions ?? []);
     setActiveGroupId((prev) =>
       prev && state.groups.some((g) => g.id === prev) ? prev : (state.groups[0]?.id ?? null)
     );
@@ -145,7 +167,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       display_name: displayName,
     });
 
-    const [grpRes, memRes, expRes, setRes] = await Promise.all([
+    const [grpRes, memRes, expRes, setRes, savAccRes, savTxRes] = await Promise.all([
       supabase.from('groups').select('*').order('created_at', { ascending: true }),
       supabase.from('group_members').select('*').order('created_at', { ascending: true }),
       supabase
@@ -154,6 +176,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         .order('expense_date', { ascending: false })
         .order('created_at', { ascending: false }),
       supabase.from('settlements').select('*').order('settled_at', { ascending: false }),
+      supabase.from('savings_accounts').select('*').order('created_at', { ascending: true }),
+      supabase
+        .from('savings_transactions')
+        .select('*')
+        .order('tx_date', { ascending: false })
+        .order('created_at', { ascending: false }),
     ]);
 
     const firstErr = grpRes.error || memRes.error || expRes.error || setRes.error;
@@ -247,6 +275,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         id: e.id,
         groupId: e.group_id,
         createdBy: e.created_by,
+        entryType: (e.entry_type as EntryType) || 'expense',
         title: e.title,
         merchant: e.merchant,
         amountCents: Number(e.amount_cents),
@@ -280,6 +309,32 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         settledAt: s.settled_at,
       }))
     );
+    if (!savAccRes.error) {
+      setSavingsAccounts(
+        (savAccRes.data ?? []).map((a) => ({
+          id: a.id,
+          userId: a.user_id,
+          name: a.name,
+          currency: a.currency,
+          targetCents: a.target_cents ? Number(a.target_cents) : null,
+          createdAt: a.created_at,
+        }))
+      );
+    }
+    if (!savTxRes.error) {
+      setSavingsTransactions(
+        (savTxRes.data ?? []).map((t) => ({
+          id: t.id,
+          accountId: t.account_id,
+          userId: t.user_id,
+          type: t.type as 'deposit' | 'withdraw',
+          amountCents: Number(t.amount_cents),
+          reason: t.reason,
+          txDate: t.tx_date,
+          createdAt: t.created_at,
+        }))
+      );
+    }
     setActiveGroupId((prev) =>
       prev && loadedGroups.some((g) => g.id === prev) ? prev : (loadedGroups[0]?.id ?? null)
     );
@@ -465,6 +520,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         id: expenseId,
         groupId: input.groupId,
         createdBy: state.profile.id,
+        entryType: input.entryType ?? 'expense',
         title: input.title,
         merchant: input.merchant || null,
         amountCents: input.amountCents,
@@ -515,6 +571,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       .insert({
         group_id: input.groupId,
         created_by: user.id,
+        entry_type: input.entryType ?? 'expense',
         title: input.title,
         merchant: input.merchant || null,
         amount_cents: input.amountCents,
@@ -562,6 +619,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       const updated: Expense = {
         ...existing,
         groupId: input.groupId,
+        entryType: input.entryType ?? existing.entryType,
         title: input.title,
         merchant: input.merchant || null,
         amountCents: input.amountCents,
@@ -610,6 +668,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       .from('expenses')
       .update({
         group_id: input.groupId,
+        entry_type: input.entryType ?? existing?.entryType ?? 'expense',
         title: input.title,
         merchant: input.merchant || null,
         amount_cents: input.amountCents,
@@ -739,6 +798,129 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     await refresh();
   };
 
+  const createSavingsAccount = async (
+    name: string,
+    currency: string,
+    targetCents?: number | null
+  ): Promise<void> => {
+    const trimmed = name.trim();
+    if (!trimmed) throw new Error('Account name is required');
+
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      const acc: SavingsAccount = {
+        id: `sav-${crypto.randomUUID()}`,
+        userId: state.profile.id,
+        name: trimmed,
+        currency,
+        targetCents: targetCents ?? null,
+        createdAt: new Date().toISOString(),
+      };
+      saveLocalState({
+        ...state,
+        savingsAccounts: [...(state.savingsAccounts ?? []), acc],
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase || !user) throw new Error('Not signed in');
+    const { error: accErr } = await supabase.from('savings_accounts').insert({
+      user_id: user.id,
+      name: trimmed,
+      currency,
+      target_cents: targetCents ?? null,
+    });
+    if (accErr) throw accErr;
+    await refresh();
+  };
+
+  const deleteSavingsAccount = async (accountId: string): Promise<void> => {
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      saveLocalState({
+        ...state,
+        savingsAccounts: (state.savingsAccounts ?? []).filter((a) => a.id !== accountId),
+        savingsTransactions: (state.savingsTransactions ?? []).filter(
+          (t) => t.accountId !== accountId
+        ),
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase) return;
+    const { error: delErr } = await supabase
+      .from('savings_accounts')
+      .delete()
+      .eq('id', accountId);
+    if (delErr) throw delErr;
+    await refresh();
+  };
+
+  const addSavingsTransaction = async (
+    accountId: string,
+    type: 'deposit' | 'withdraw',
+    amountCents: number,
+    reason?: string,
+    txDate?: string
+  ): Promise<void> => {
+    if (amountCents <= 0) throw new Error('Amount must be greater than 0');
+    const dateStr = txDate || new Date().toISOString().slice(0, 10);
+
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      const tx: SavingsTransaction = {
+        id: `stx-${crypto.randomUUID()}`,
+        accountId,
+        userId: state.profile.id,
+        type,
+        amountCents,
+        reason: reason?.trim() || null,
+        txDate: dateStr,
+        createdAt: new Date().toISOString(),
+      };
+      saveLocalState({
+        ...state,
+        savingsTransactions: [tx, ...(state.savingsTransactions ?? [])],
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase || !user) throw new Error('Not signed in');
+    const { error: txErr } = await supabase.from('savings_transactions').insert({
+      account_id: accountId,
+      user_id: user.id,
+      type,
+      amount_cents: amountCents,
+      reason: reason?.trim() || null,
+      tx_date: dateStr,
+    });
+    if (txErr) throw txErr;
+    await refresh();
+  };
+
+  const deleteSavingsTransaction = async (txId: string): Promise<void> => {
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      saveLocalState({
+        ...state,
+        savingsTransactions: (state.savingsTransactions ?? []).filter((t) => t.id !== txId),
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase) return;
+    const { error: delErr } = await supabase
+      .from('savings_transactions')
+      .delete()
+      .eq('id', txId);
+    if (delErr) throw delErr;
+    await refresh();
+  };
+
   const resetDemoData = () => {
     const seed = createSeedData();
     saveLocalState(seed);
@@ -760,6 +942,8 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         members,
         expenses,
         settlements,
+        savingsAccounts,
+        savingsTransactions,
         activeGroupId,
         setActiveGroupId,
         signInWithPassword,
@@ -773,6 +957,10 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         deleteExpense,
         recordSettlement,
         deleteSettlement,
+        createSavingsAccount,
+        deleteSavingsAccount,
+        addSavingsTransaction,
+        deleteSavingsTransaction,
         resetDemoData,
         refresh,
       }}

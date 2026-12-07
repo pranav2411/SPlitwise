@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Check, FileText, Image, Sparkles, UserPlus, X } from 'lucide-react';
-import { CATEGORIES, type Category, type Expense, type SplitMode } from '../types';
+import {
+  CATEGORIES,
+  INCOME_CATEGORIES,
+  type Category,
+  type EntryType,
+  type Expense,
+  type SplitMode,
+} from '../types';
 import { CURRENCIES, formatCents, toCents } from '../lib/currency';
 import { fileToBase64, parseReceiptWithAI } from '../lib/receiptAi';
 import { computeEqualSplits, computePercentageSplits } from '../lib/splits';
@@ -32,6 +39,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
   const [aiParsed, setAiParsed] = useState(false);
   const [aiNote, setAiNote] = useState<string | null>(null);
 
+  const [entryType, setEntryType] = useState<EntryType>('expense');
   const [title, setTitle] = useState('');
   const [merchant, setMerchant] = useState('');
   const [amount, setAmount] = useState('');
@@ -62,6 +70,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
     setAiNote(null);
 
     if (expenseToEdit) {
+      setEntryType(expenseToEdit.entryType ?? 'expense');
       setGroupId(expenseToEdit.groupId);
       setTitle(expenseToEdit.title);
       setMerchant(expenseToEdit.merchant ?? '');
@@ -112,6 +121,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
       }
     } else {
       const targetGroup = activeGroupId || groups[0]?.id || '';
+      setEntryType('expense');
       setGroupId(targetGroup);
       setTitle('');
       setMerchant('');
@@ -248,7 +258,9 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
 
     let splits: Array<{ memberId: string; amountCents: number; percentage?: number }> = [];
 
-    if (splitMode === 'equal') {
+    if (entryType === 'income') {
+      splits = [{ memberId: paidByMemberId, amountCents }];
+    } else if (splitMode === 'equal') {
       if (selectedMemberIds.length === 0) return reportError('Select at least one person to split with.');
       splits = computeEqualSplits(amountCents, selectedMemberIds);
     } else if (splitMode === 'exact') {
@@ -277,6 +289,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
     try {
       const payload = {
         groupId,
+        entryType,
         title: title.trim(),
         merchant: merchant.trim() || undefined,
         amountCents,
@@ -330,6 +343,42 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
         </div>
 
         <form onSubmit={handleSubmit} className="overflow-y-auto px-5 py-4 space-y-4">
+          {/* Expense vs Received toggle */}
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-stone-100">
+            <button
+              type="button"
+              onClick={() => {
+                setEntryType('expense');
+                if ((INCOME_CATEGORIES as readonly string[]).includes(category) && category !== 'Other') {
+                  setCategory('Food & Dining');
+                }
+              }}
+              className={`py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                entryType === 'expense'
+                  ? 'bg-white text-stone-900 shadow-2xs'
+                  : 'text-stone-500 hover:text-stone-800'
+              }`}
+            >
+              Bill / Expense
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEntryType('income');
+                if (!(INCOME_CATEGORIES as readonly string[]).includes(category)) {
+                  setCategory('Gift');
+                }
+              }}
+              className={`py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                entryType === 'income'
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'text-stone-500 hover:text-stone-800'
+              }`}
+            >
+              Received (Gift / In)
+            </button>
+          </div>
+
           {/* Receipt Upload Zone */}
           <div>
             <input
@@ -539,12 +588,16 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
               value={category}
               onChange={(val) => setCategory(val as Category)}
               title="Select category"
-              options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+              options={(entryType === 'income' ? INCOME_CATEGORIES : CATEGORIES).map((c) => ({
+                value: c,
+                label: c,
+              }))}
               triggerClassName="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white hover:border-stone-300"
             />
           </div>
 
-          {/* Split Section — Always visible, with inline Add Friend */}
+          {/* Split Section — Always visible for expenses, hidden for received income */}
+          {entryType === 'expense' && (
           <div className="pt-3 border-t border-stone-100 space-y-2.5">
             <div className="flex items-center justify-between">
               <div>
@@ -667,6 +720,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
               </button>
             </div>
           </div>
+          )}
 
           {/* Notes */}
           <div>

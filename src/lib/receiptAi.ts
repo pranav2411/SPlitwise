@@ -33,7 +33,7 @@ export function fileToBase64(file: File): Promise<{ base64: string; dataUrl: str
 }
 
 function normalizeParsed(raw: Record<string, unknown>): ParsedReceipt {
-  const category = CATEGORIES.includes(raw.category as Category)
+  const category = (CATEGORIES as readonly string[]).includes(String(raw.category ?? ''))
     ? (raw.category as Category)
     : 'Other';
   const amount =

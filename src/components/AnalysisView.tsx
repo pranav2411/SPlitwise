@@ -26,10 +26,16 @@ export function AnalysisView() {
     let totalGroupCents = 0;
     let myShareCents = 0;
     let myPaidCents = 0;
+    let receivedCents = 0;
     const byCategory: Record<string, number> = {};
     const byMonth: Record<string, number> = {};
 
     for (const exp of scopedExpenses) {
+      if (exp.entryType === 'income') {
+        receivedCents += exp.amountCents;
+        continue;
+      }
+
       totalGroupCents += exp.amountCents;
 
       if (myMemberIds.has(exp.paidByMemberId)) {
@@ -56,7 +62,7 @@ export function AnalysisView() {
       .slice(-6)
       .map(([month, cents]) => ({ month, cents }));
 
-    return { totalGroupCents, myShareCents, myPaidCents, categories, months };
+    return { totalGroupCents, myShareCents, myPaidCents, receivedCents, categories, months };
   }, [scopedExpenses, myMemberIds]);
 
   const maxCategoryCents = stats.categories[0]?.cents || 1;
@@ -91,7 +97,7 @@ export function AnalysisView() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div className="bg-white border border-stone-200/80 rounded-2xl p-3.5">
           <p className="text-[11px] text-stone-500">Your share</p>
           <p className="text-base sm:text-lg font-semibold tabular-nums text-stone-900 mt-1">
@@ -102,6 +108,12 @@ export function AnalysisView() {
           <p className="text-[11px] text-stone-500">You paid</p>
           <p className="text-base sm:text-lg font-semibold tabular-nums text-stone-900 mt-1">
             {formatCents(stats.myPaidCents, primaryCurrency)}
+          </p>
+        </div>
+        <div className="bg-white border border-stone-200/80 rounded-2xl p-3.5">
+          <p className="text-[11px] text-stone-500">Received</p>
+          <p className="text-base sm:text-lg font-semibold tabular-nums text-emerald-600 mt-1">
+            +{formatCents(stats.receivedCents, primaryCurrency)}
           </p>
         </div>
         <div className="bg-white border border-stone-200/80 rounded-2xl p-3.5">

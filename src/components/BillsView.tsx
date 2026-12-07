@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { FileText, Image, Pencil, Search, Sparkles, Trash2 } from 'lucide-react';
-import { CATEGORIES, type Expense } from '../types';
+import { CATEGORIES, INCOME_CATEGORIES, type Expense } from '../types';
 import { formatCents } from '../lib/currency';
 import { getErrorMessage, useLedger } from '../lib/store';
 import { supabase } from '../lib/supabase';
@@ -75,7 +75,10 @@ export function BillsView({ onEditBill }: BillsViewProps) {
             title="Filter by category"
             options={[
               { value: 'All', label: 'All categories' },
-              ...CATEGORIES.map((c) => ({ value: c, label: c })),
+              ...Array.from(new Set([...CATEGORIES, ...INCOME_CATEGORIES])).map((c) => ({
+                value: c,
+                label: c,
+              })),
             ]}
             triggerClassName="px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white hover:border-stone-300"
           />
@@ -104,11 +107,12 @@ export function BillsView({ onEditBill }: BillsViewProps) {
       ) : (
         <div className="bg-white border border-stone-200/80 rounded-2xl divide-y divide-stone-100 overflow-hidden">
           {filtered.map((exp) => {
+            const isIncome = exp.entryType === 'income';
             const payerName = memberMap[exp.paidByMemberId] ?? 'Someone';
             const isPdf = exp.receiptMime?.includes('pdf');
             const splitCount = exp.splits.length;
             const splitLabel =
-              splitCount > 1
+              !isIncome && splitCount > 1
                 ? `Split ${splitCount} ways (${exp.splits
                     .map((s) => `${memberMap[s.memberId] ?? '?'}: ${formatCents(s.amountCents, exp.currency)}`)
                     .join(', ')})`
@@ -122,6 +126,11 @@ export function BillsView({ onEditBill }: BillsViewProps) {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <p className="text-sm font-medium text-stone-900 truncate">{exp.title}</p>
+                    {isIncome && (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-50 text-[10px] font-medium text-emerald-700">
+                        Received
+                      </span>
+                    )}
                     {exp.aiParsed && (
                       <span
                         title="Extracted with AI"
@@ -133,7 +142,8 @@ export function BillsView({ onEditBill }: BillsViewProps) {
                   </div>
                   <p className="text-xs text-stone-500 mt-0.5 truncate">
                     {exp.expenseDate} · {exp.category}
-                    {exp.merchant ? ` · ${exp.merchant}` : ''} · Paid by {payerName}
+                    {exp.merchant ? ` · ${exp.merchant}` : ''}
+                    {!isIncome ? ` · Paid by ${payerName}` : ''}
                   </p>
                   {splitLabel && (
                     <p className="text-[11px] text-stone-400 mt-0.5 truncate">{splitLabel}</p>
@@ -159,7 +169,12 @@ export function BillsView({ onEditBill }: BillsViewProps) {
                       )}
                     </button>
                   )}
-                  <span className="text-sm font-semibold tabular-nums text-stone-900 min-w-[68px] text-right">
+                  <span
+                    className={`text-sm font-semibold tabular-nums min-w-[68px] text-right ${
+                      isIncome ? 'text-emerald-600' : 'text-stone-900'
+                    }`}
+                  >
+                    {isIncome ? '+' : ''}
                     {formatCents(exp.amountCents, exp.currency)}
                   </span>
                   <button
