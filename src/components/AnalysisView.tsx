@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download, X } from 'lucide-react';
+import { Download, PiggyBank, X } from 'lucide-react';
 import { formatCents } from '../lib/currency';
 import { useLedger } from '../lib/store';
 import { SelectSheet } from './SelectSheet';
@@ -14,7 +14,17 @@ function formatMonthLabel(ym: string): string {
 }
 
 export function AnalysisView() {
-  const { expenses, settlements, members, groups, user, activeGroupId, showToast } = useLedger();
+  const {
+    expenses,
+    settlements,
+    members,
+    groups,
+    savingsAccounts,
+    savingsTransactions,
+    user,
+    activeGroupId,
+    showToast,
+  } = useLedger();
   const [scope, setScope] = useState<'group' | 'personal' | 'all'>('group');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [selectedDay, setSelectedDay] = useState<string>('');
@@ -148,6 +158,49 @@ export function AnalysisView() {
       .slice(-6)
       .map(([month, cents]) => ({ month, cents }));
   }, [scopedExpenses, myMemberIds]);
+
+  const savingsStats = useMemo(() => {
+    const balanceByAcc: Record<string, number> = {};
+    for (const acc of savingsAccounts) {
+      balanceByAcc[acc.id] = 0;
+    }
+
+    let totalBalanceCents = 0;
+    let periodDepositsCents = 0;
+    let periodWithdrawalsCents = 0;
+
+    for (const tx of savingsTransactions) {
+      const delta = tx.type === 'deposit' ? tx.amountCents : -tx.amountCents;
+      totalBalanceCents += delta;
+      if (tx.accountId in balanceByAcc) {
+        balanceByAcc[tx.accountId] += delta;
+      }
+
+      const inPeriod = selectedDay
+        ? tx.txDate === selectedDay
+        : selectedMonth !== 'all'
+          ? tx.txDate.startsWith(selectedMonth)
+          : true;
+
+      if (inPeriod) {
+        if (tx.type === 'deposit') periodDepositsCents += tx.amountCents;
+        else periodWithdrawalsCents += tx.amountCents;
+      }
+    }
+
+    const accounts = savingsAccounts.map((acc) => ({
+      ...acc,
+      balanceCents: balanceByAcc[acc.id] ?? 0,
+    }));
+
+    return {
+      totalBalanceCents,
+      periodDepositsCents,
+      periodWithdrawalsCents,
+      accounts,
+      currency: savingsAccounts[0]?.currency ?? primaryCurrency,
+    };
+  }, [savingsAccounts, savingsTransactions, selectedDay, selectedMonth, primaryCurrency]);
 
   const maxCategoryCents = stats.categories[0]?.cents || 1;
   const maxMonthCents = Math.max(...monthlyTrend.map((m) => m.cents), 1);
@@ -327,7 +380,7 @@ export function AnalysisView() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
         <div className="bg-white border border-stone-200/80 rounded-2xl p-3.5">
           <p className="text-[11px] text-stone-500">Your share</p>
           <p className="text-base sm:text-lg font-semibold tabular-nums text-stone-900 mt-1">
@@ -352,10 +405,16 @@ export function AnalysisView() {
             +{formatCents(stats.receivedCents, primaryCurrency)}
           </p>
         </div>
-        <div className="bg-white border border-stone-200/80 rounded-2xl p-3.5 col-span-2 sm:col-span-1">
+        <div className="bg-white border border-stone-200/80 rounded-2xl p-3.5">
           <p className="text-[11px] text-stone-500">Total bills</p>
           <p className="text-base sm:text-lg font-semibold tabular-nums text-stone-900 mt-1">
             {formatCents(stats.totalGroupCents, primaryCurrency)}
+          </p>
+        </div>
+        <div className="bg-white border border-stone-200/80 rounded-2xl p-3.5">
+          <p className="text-[11px] text-stone-500">Savings</p>
+          <p className="text-base sm:text-lg font-semibold tabular-nums text-stone-900 mt-1">
+            {formatCents(savingsStats.totalBalanceCents, savingsStats.currency)}
           </p>
         </div>
       </div>
@@ -446,6 +505,57 @@ export function AnalysisView() {
         )}
       </section>
       </div>
+
+      {/* Savings Overview */}
+      {savingsStats.accounts.length > 0 && (
+        <section className="bg-white border border-stone-200/80 rounded-2xl p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <PiggyBank className="w-4 h-4 text-stone-500" />
+              <h3 className="text-sm font-semibold text-stone-900">Savings</h3>
+            </div>
+            <div className="flex items-center gap-3 text-xs tabular-nums">
+              <span className="text-emerald-600 font-medium">
+                +{formatCents(savingsStats.periodDepositsCents, savingsStats.currency)} added
+              </span>
+              <span className="text-stone-500">
+                -{formatCents(savingsStats.periodWithdrawalsCents, savingsStats.currency)} withdrawn
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {savingsStats.accounts.map((acc) => {
+              const pct =
+                acc.targetCents && acc.targetCents > 0
+                  ? Math.min(100, Math.round((acc.balanceCents / acc.targetCents) * 100))
+                  : null;
+              return (
+                <div key={acc.id} className="p-3 rounded-xl bg-stone-50/80 border border-stone-100">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-stone-800 truncate">{acc.name}</span>
+                    <span className="font-semibold text-stone-900 tabular-nums shrink-0">
+                      {formatCents(acc.balanceCents, acc.currency)}
+                    </span>
+                  </div>
+                  {pct !== null && acc.targetCents && (
+                    <div className="mt-2">
+                      <div className="h-1.5 rounded-full bg-stone-200/70 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-stone-900 transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <p className="text-[10px] text-stone-500 mt-1 tabular-nums">
+                        {pct}% of {formatCents(acc.targetCents, acc.currency)}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Detailed Monthly Transactions */}
       <section className="bg-white border border-stone-200/80 rounded-2xl p-5">
