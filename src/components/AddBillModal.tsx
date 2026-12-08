@@ -59,6 +59,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
   const [emiMonthlyAmount, setEmiMonthlyAmount] = useState('');
   const [emiTotalMonths, setEmiTotalMonths] = useState('');
   const [emiPaidCount, setEmiPaidCount] = useState('0');
+  const [emiDueDay, setEmiDueDay] = useState('');
 
   const [splitMode, setSplitMode] = useState<SplitMode>('equal');
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
@@ -114,6 +115,9 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
       setEmiPaidCount(
         expenseToEdit.emiPaidCount != null ? String(expenseToEdit.emiPaidCount) : '0'
       );
+      setEmiDueDay(
+        expenseToEdit.emiDueDay != null ? String(expenseToEdit.emiDueDay) : ''
+      );
       setReceiptFile(null);
       setReceiptPreview(expenseToEdit.receiptUrl ?? null);
       if (!expenseToEdit.receiptUrl && expenseToEdit.receiptPath && supabase) {
@@ -168,6 +172,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
       setEmiMonthlyAmount('');
       setEmiTotalMonths('');
       setEmiPaidCount('0');
+      setEmiDueDay('');
       setReceiptFile(null);
       setReceiptPreview(null);
       setAiParsed(false);
@@ -298,6 +303,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
     let emiMonthlyCents: number | null = null;
     let emiMonthsNum: number | null = null;
     let emiPaidNum = 0;
+    let emiDueDayNum: number | null = null;
     if (entryType === 'expense' && isEmi) {
       emiMonthlyCents = toCents(emiMonthlyAmount);
       emiMonthsNum = parseInt(emiTotalMonths, 10);
@@ -310,6 +316,13 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
       }
       if (!Number.isFinite(emiPaidNum) || emiPaidNum < 0 || emiPaidNum > emiMonthsNum) {
         return reportError(`Paid count must be between 0 and ${emiMonthsNum}.`);
+      }
+      if (emiDueDay.trim()) {
+        const parsedDay = parseInt(emiDueDay, 10);
+        if (!Number.isFinite(parsedDay) || parsedDay < 1 || parsedDay > 31) {
+          return reportError('EMI due day must be between 1 and 31.');
+        }
+        emiDueDayNum = parsedDay;
       }
     }
 
@@ -381,6 +394,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
         emiMonthlyAmountCents: entryType === 'expense' && isEmi ? emiMonthlyCents : null,
         emiTotalMonths: entryType === 'expense' && isEmi ? emiMonthsNum : null,
         emiPaidCount: entryType === 'expense' && isEmi ? emiPaidNum : 0,
+        emiDueDay: entryType === 'expense' && isEmi ? emiDueDayNum : null,
       };
       if (expenseToEdit) {
         await updateExpense(expenseToEdit.id, payload);
@@ -760,7 +774,7 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
               </div>
 
               {isEmi && (
-                <div className="grid grid-cols-3 gap-2.5 p-3 rounded-xl bg-stone-50/80 border border-stone-200/70">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-xl bg-stone-50/80 border border-stone-200/70">
                   <div>
                     <label className="block text-[11px] font-medium text-stone-600 mb-1">
                       Monthly EMI *
@@ -800,6 +814,21 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
                       value={emiPaidCount}
                       onChange={(e) => setEmiPaidCount(e.target.value)}
                       placeholder="0"
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                      Due Day (1–31)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="31"
+                      step="1"
+                      value={emiDueDay}
+                      onChange={(e) => setEmiDueDay(e.target.value)}
+                      placeholder="e.g. 5"
                       className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
                     />
                   </div>

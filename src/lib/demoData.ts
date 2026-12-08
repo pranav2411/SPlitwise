@@ -179,6 +179,7 @@ export function createSeedData(): LocalLedgerState {
         emiTotalMonths: 12,
         emiPaidCount: 2,
         emiLastPaidMonth: null,
+        emiDueDay: 5,
         createdAt: new Date().toISOString(),
         splits: [
           { id: 'sp-12', expenseId: 'exp-6', memberId: mYouPersonal, amountCents: 14400000 },

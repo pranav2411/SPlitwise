@@ -8,6 +8,21 @@ interface EmiViewProps {
   onEditBill: (expense: Expense) => void;
 }
 
+function formatOrdinalDay(day: number): string {
+  const mod100 = day % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${day}th`;
+  switch (day % 10) {
+    case 1:
+      return `${day}st`;
+    case 2:
+      return `${day}nd`;
+    case 3:
+      return `${day}rd`;
+    default:
+      return `${day}th`;
+  }
+}
+
 export function EmiView({ onEditBill }: EmiViewProps) {
   const { groups, expenses, markEmiPaid, showToast } = useLedger();
   const [payingId, setPayingId] = useState<string | null>(null);
@@ -187,16 +202,17 @@ export function EmiView({ onEditBill }: EmiViewProps) {
                         {emi.category}
                         {emi.merchant ? ` · ${emi.merchant}` : ''} ·{' '}
                         {formatCents(monthly, emi.currency)}/mo
+                        {emi.emiDueDay ? ` · Due ${formatOrdinalDay(emi.emiDueDay)}` : ''}
                       </p>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => onEditBill(emi)}
-                      className="p-1.5 rounded-lg text-stone-400 hover:text-stone-900 hover:bg-stone-100 transition cursor-pointer shrink-0"
-                      title="Edit EMI bill"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 text-xs font-medium text-stone-600 hover:text-stone-900 hover:bg-stone-50 transition cursor-pointer shrink-0"
+                      title="Edit EMI"
                     >
-                      <Pencil className="w-3.5 h-3.5" />
+                      <Pencil className="w-3 h-3" /> Edit
                     </button>
                   </div>
 

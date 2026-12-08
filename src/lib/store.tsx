@@ -49,6 +49,7 @@ export interface AddExpenseInput {
   emiTotalMonths?: number | null;
   emiPaidCount?: number | null;
   emiLastPaidMonth?: string | null;
+  emiDueDay?: number | null;
 }
 
 export interface AddSettlementInput {
@@ -419,6 +420,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         emiTotalMonths: e.emi_total_months != null ? Number(e.emi_total_months) : null,
         emiPaidCount: e.emi_paid_count != null ? Number(e.emi_paid_count) : 0,
         emiLastPaidMonth: e.emi_last_paid_month ?? null,
+        emiDueDay: e.emi_due_day != null ? Number(e.emi_due_day) : null,
         createdAt: e.created_at,
         splits: (e.expense_splits ?? []).map((s: Record<string, unknown>) => ({
           id: s.id as string,
@@ -783,6 +785,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         emiTotalMonths: input.isEmi ? (input.emiTotalMonths ?? null) : null,
         emiPaidCount: input.isEmi ? (input.emiPaidCount ?? 0) : 0,
         emiLastPaidMonth: input.isEmi ? (input.emiLastPaidMonth ?? null) : null,
+        emiDueDay: input.isEmi ? (input.emiDueDay ?? null) : null,
         createdAt: new Date().toISOString(),
         splits: input.splits.map((s) => ({
           id: `sp-${crypto.randomUUID()}`,
@@ -839,6 +842,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         emi_total_months: input.isEmi ? (input.emiTotalMonths ?? null) : null,
         emi_paid_count: input.isEmi ? (input.emiPaidCount ?? 0) : 0,
         emi_last_paid_month: input.isEmi ? (input.emiLastPaidMonth ?? null) : null,
+        emi_due_day: input.isEmi ? (input.emiDueDay ?? null) : null,
       })
       .select()
       .single();
@@ -928,6 +932,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
               ? (input.emiLastPaidMonth ?? existing.emiLastPaidMonth ?? null)
               : null
             : (existing.emiLastPaidMonth ?? null),
+        emiDueDay:
+          input.isEmi !== undefined
+            ? input.isEmi
+              ? (input.emiDueDay ?? null)
+              : null
+            : (existing.emiDueDay ?? null),
         splits: input.splits.map((s) => ({
           id: `sp-${crypto.randomUUID()}`,
           expenseId,
@@ -1001,6 +1011,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
               ? (input.emiLastPaidMonth ?? existing?.emiLastPaidMonth ?? null)
               : null
             : (existing?.emiLastPaidMonth ?? null),
+        emi_due_day:
+          input.isEmi !== undefined
+            ? input.isEmi
+              ? (input.emiDueDay ?? null)
+              : null
+            : (existing?.emiDueDay ?? null),
       })
       .eq('id', expenseId);
 

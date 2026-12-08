@@ -129,7 +129,8 @@ alter table public.expenses
   add column if not exists emi_monthly_amount_cents bigint,
   add column if not exists emi_total_months integer,
   add column if not exists emi_paid_count integer not null default 0,
-  add column if not exists emi_last_paid_month text;
+  add column if not exists emi_last_paid_month text,
+  add column if not exists emi_due_day integer;
 
 alter table public.expenses enable row level security;
 

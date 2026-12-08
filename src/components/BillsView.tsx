@@ -191,6 +191,7 @@ export function BillsView({ onEditBill }: BillsViewProps) {
                       >
                         <CalendarClock className="w-2.5 h-2.5" /> EMI {exp.emiPaidCount ?? 0}/
                         {exp.emiTotalMonths}
+                        {exp.emiDueDay ? ` · Due ${exp.emiDueDay}` : ''}
                       </span>
                     )}
                     {exp.aiParsed && (

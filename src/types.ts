@@ -84,6 +84,7 @@ export interface Expense {
   emiTotalMonths?: number | null;
   emiPaidCount?: number | null;
   emiLastPaidMonth?: string | null; // YYYY-MM
+  emiDueDay?: number | null; // 1-31 day of month
   createdAt: string;
   splits: ExpenseSplit[];
 }
