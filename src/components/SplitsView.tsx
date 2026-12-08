@@ -56,7 +56,7 @@ export function SplitsView() {
     [members, currentGroup]
   );
   const groupExpenses = useMemo(
-    () => expenses.filter((e) => e.groupId === currentGroup?.id),
+    () => expenses.filter((e) => !e.isEmi && e.groupId === currentGroup?.id),
     [expenses, currentGroup]
   );
   const groupSettlements = useMemo(

@@ -35,12 +35,13 @@ export function AnalysisView() {
   );
 
   const scopedExpenses = useMemo(() => {
-    if (scope === 'all') return expenses;
+    const nonEmiPlan = expenses.filter((e) => !e.isEmi);
+    if (scope === 'all') return nonEmiPlan;
     if (scope === 'personal') {
-      return expenses.filter((e) => personalGroupIds.has(e.groupId));
+      return nonEmiPlan.filter((e) => personalGroupIds.has(e.groupId));
     }
-    if (!activeGroupId) return expenses;
-    return expenses.filter((e) => e.groupId === activeGroupId);
+    if (!activeGroupId) return nonEmiPlan;
+    return nonEmiPlan.filter((e) => e.groupId === activeGroupId);
   }, [expenses, scope, activeGroupId, personalGroupIds]);
 
   const availableMonths = useMemo(() => {

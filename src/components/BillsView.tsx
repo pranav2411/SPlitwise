@@ -41,6 +41,7 @@ export function BillsView({ onEditBill }: BillsViewProps) {
 
   const filtered = useMemo(() => {
     return expenses.filter((e) => {
+      if (e.isEmi) return false;
       if (activeGroupId && e.groupId !== activeGroupId) return false;
       if (typeFilter === 'bills' && e.entryType === 'income') return false;
       if (typeFilter === 'received' && e.entryType !== 'income') return false;
