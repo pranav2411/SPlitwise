@@ -78,7 +78,7 @@ interface LedgerContextValue {
   signOut: () => Promise<void>;
   createGroup: (name: string) => Promise<Group>;
   addMember: (groupId: string, name: string, email?: string) => Promise<GroupMember>;
-  updateMemberEmail: (memberId: string, email: string) => Promise<void>;
+  updateMember: (memberId: string, name: string, email?: string) => Promise<void>;
   deleteMember: (memberId: string) => Promise<void>;
   addExpense: (input: AddExpenseInput) => Promise<void>;
   updateExpense: (expenseId: string, input: AddExpenseInput) => Promise<void>;
@@ -549,14 +549,21 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
-  const updateMemberEmail = async (memberId: string, email: string): Promise<void> => {
-    const normalized = email.trim().toLowerCase() || null;
+  const updateMember = async (
+    memberId: string,
+    name: string,
+    email?: string
+  ): Promise<void> => {
+    const trimmedName = name.trim();
+    if (!trimmedName) throw new Error('Name is required');
+    const normalizedEmail = email?.trim().toLowerCase() || null;
+
     if (mode === 'demo') {
       const state = loadLocalState();
       saveLocalState({
         ...state,
         members: state.members.map((m) =>
-          m.id === memberId ? { ...m, email: normalized } : m
+          m.id === memberId ? { ...m, name: trimmedName, email: normalizedEmail } : m
         ),
       });
       loadDemo();
@@ -566,7 +573,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     if (!supabase) return;
     const { error: updErr } = await supabase
       .from('group_members')
-      .update({ email: normalized })
+      .update({ name: trimmedName, email: normalizedEmail })
       .eq('id', memberId);
     if (updErr) throw updErr;
     await refresh();
@@ -1053,7 +1060,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         signOut,
         createGroup,
         addMember,
-        updateMemberEmail,
+        updateMember,
         deleteMember,
         addExpense,
         updateExpense,

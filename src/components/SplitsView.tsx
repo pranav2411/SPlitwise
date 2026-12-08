@@ -23,7 +23,7 @@ export function SplitsView() {
     settlements,
     activeGroupId,
     addMember,
-    updateMemberEmail,
+    updateMember,
     deleteMember,
     createGroup,
     recordSettlement,
@@ -39,7 +39,9 @@ export function SplitsView() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [customSettleKey, setCustomSettleKey] = useState<string | null>(null);
   const [customSettleAmount, setCustomSettleAmount] = useState('');
-  const [editingEmailMap, setEditingEmailMap] = useState<Record<string, string>>({});
+  const [editingMemberMap, setEditingMemberMap] = useState<
+    Record<string, { name: string; email: string }>
+  >({});
   const [busy, setBusy] = useState(false);
 
   const currentGroup = groups.find((g) => g.id === activeGroupId) ?? groups[0];
@@ -477,37 +479,60 @@ export function SplitsView() {
                       </button>
                     </div>
 
-                    {!m.userId && (
-                      <div className="flex gap-1.5 pt-1">
-                        <input
-                          type="email"
-                          value={editingEmailMap[m.id] ?? m.email ?? ''}
-                          onChange={(e) =>
-                            setEditingEmailMap((prev) => ({ ...prev, [m.id]: e.target.value }))
+                    <div className="flex flex-col sm:flex-row gap-1.5 pt-1">
+                      <input
+                        type="text"
+                        value={editingMemberMap[m.id]?.name ?? m.name}
+                        onChange={(e) =>
+                          setEditingMemberMap((prev) => ({
+                            ...prev,
+                            [m.id]: {
+                              name: e.target.value,
+                              email: prev[m.id]?.email ?? m.email ?? '',
+                            },
+                          }))
+                        }
+                        placeholder="Name"
+                        className="flex-1 px-2.5 py-1 text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
+                      />
+                      <input
+                        type="email"
+                        value={editingMemberMap[m.id]?.email ?? m.email ?? ''}
+                        onChange={(e) =>
+                          setEditingMemberMap((prev) => ({
+                            ...prev,
+                            [m.id]: {
+                              name: prev[m.id]?.name ?? m.name,
+                              email: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="Email (optional, for app sync)"
+                        className="flex-1 px-2.5 py-1 text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          const draft = editingMemberMap[m.id] ?? {
+                            name: m.name,
+                            email: m.email ?? '',
+                          };
+                          setBusy(true);
+                          try {
+                            await updateMember(m.id, draft.name, draft.email);
+                            showToast('Details updated', 'success');
+                          } catch (err) {
+                            showToast(getErrorMessage(err, 'Failed to update details'), 'error');
+                          } finally {
+                            setBusy(false);
                           }
-                          placeholder="Friend's Gmail to sync in her app..."
-                          className="flex-1 px-2.5 py-1 text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={async () => {
-                            setBusy(true);
-                            try {
-                              await updateMemberEmail(m.id, editingEmailMap[m.id] ?? m.email ?? '');
-                              showToast('Email updated for sync', 'success');
-                            } catch (err) {
-                              showToast(getErrorMessage(err, 'Failed to update email'), 'error');
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-stone-900 text-stone-50 text-xs font-medium cursor-pointer disabled:opacity-40"
-                        >
-                          Save
-                        </button>
-                      </div>
-                    )}
+                        }}
+                        className="px-3 py-1 rounded-lg bg-stone-900 text-stone-50 text-xs font-medium cursor-pointer disabled:opacity-40"
+                      >
+                        Save
+                      </button>
+                    </div>
 
                     {memberBills.length === 0 ? (
                       <p className="text-xs text-stone-400">No bills shared yet.</p>
