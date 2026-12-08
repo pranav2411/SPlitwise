@@ -54,8 +54,8 @@ function LedgerShell() {
     <div className="min-h-dvh bg-stone-50 text-stone-900 pb-28 sm:pb-12 overflow-x-clip">
       {/* Top Header */}
       <header className="sticky top-0 z-30 bg-stone-50/95 backdrop-blur-md border-b border-stone-200/70 pt-[max(0.25rem,env(safe-area-inset-top))]">
-        <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-stone-900 text-stone-50 flex items-center justify-center shrink-0">
               <Receipt className="w-4 h-4" />
             </div>
@@ -66,7 +66,7 @@ function LedgerShell() {
               title="Switch group"
               placeholder="Select group"
               ariaLabel="Active group"
-              triggerClassName="text-sm font-semibold text-stone-900 bg-transparent px-1.5 py-1 rounded-lg hover:bg-stone-200/60 max-w-[140px] sm:max-w-xs"
+              triggerClassName="text-sm font-semibold text-stone-900 bg-transparent px-1.5 py-1 rounded-lg hover:bg-stone-200/60 max-w-[160px] sm:max-w-xs"
             />
             {mode === 'demo' && (
               <span className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-medium rounded-full bg-stone-200/80 text-stone-600">
@@ -74,6 +74,29 @@ function LedgerShell() {
               </span>
             )}
           </div>
+
+          {/* Desktop Inline Tab Pills */}
+          <nav className="hidden md:inline-flex gap-1 bg-stone-200/60 p-1 rounded-xl">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    active
+                      ? 'bg-white text-stone-900 shadow-2xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <button
@@ -94,8 +117,8 @@ function LedgerShell() {
           </div>
         </div>
 
-        {/* Desktop Tab Pills */}
-        <div className="hidden sm:block max-w-3xl mx-auto px-4 pb-2.5">
+        {/* Tablet Tab Pills (sm only; md+ is inline in header) */}
+        <div className="hidden sm:block md:hidden max-w-6xl mx-auto px-4 sm:px-6 pb-2.5">
           <nav className="inline-flex gap-1 bg-stone-200/60 p-1 rounded-xl">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -121,7 +144,7 @@ function LedgerShell() {
       </header>
 
       {/* Main Content */}
-      <main className="max-w-3xl mx-auto px-4 pt-5 space-y-4">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 space-y-4">
         {tab === 'bills' && <BillsView onEditBill={openEditBill} />}
         {tab === 'splits' && <SplitsView />}
         {tab === 'savings' && <SavingsView />}

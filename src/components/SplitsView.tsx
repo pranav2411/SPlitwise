@@ -243,7 +243,8 @@ export function SplitsView() {
 
   return (
     <div className="space-y-5">
-
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+      <div className="space-y-5">
       {/* Suggested Settlements (Who owes whom) */}
       <section className="bg-white border border-stone-200/80 rounded-2xl p-5">
         <div className="flex items-center justify-between mb-3">
@@ -415,6 +416,45 @@ export function SplitsView() {
           </div>
         )}
       </section>
+
+      {/* Settlement History */}
+      {groupSettlements.length > 0 && (
+        <section className="bg-white border border-stone-200/80 rounded-2xl p-5">
+          <h3 className="text-sm font-semibold text-stone-900 mb-3">Settlement history</h3>
+          <div className="divide-y divide-stone-100">
+            {groupSettlements.map((s) => (
+              <div key={s.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                <span className="text-stone-600 min-w-0 truncate">
+                  <strong className="font-medium text-stone-900">
+                    {memberMap[s.fromMemberId] ?? 'Member'}
+                  </strong>{' '}
+                  paid{' '}
+                  <strong className="font-medium text-stone-900">
+                    {memberMap[s.toMemberId] ?? 'Member'}
+                  </strong>
+                  {' · '}
+                  {s.settledAt.slice(0, 10)}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-semibold tabular-nums text-stone-900">
+                    {formatCents(s.amountCents, primaryCurrency)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleRevertSettlement(s.id)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-stone-200 text-stone-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition disabled:opacity-40 cursor-pointer"
+                    title="Revert settlement"
+                  >
+                    <RotateCcw className="w-3 h-3" /> Revert
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      </div>
 
       {/* Friend Pay Calculator & Members */}
       <section className="bg-white border border-stone-200/80 rounded-2xl p-5">
@@ -656,44 +696,7 @@ export function SplitsView() {
           </button>
         </form>
       </section>
-
-      {/* Settlement History */}
-      {groupSettlements.length > 0 && (
-        <section className="bg-white border border-stone-200/80 rounded-2xl p-5">
-          <h3 className="text-sm font-semibold text-stone-900 mb-3">Settlement history</h3>
-          <div className="divide-y divide-stone-100">
-            {groupSettlements.map((s) => (
-              <div key={s.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-                <span className="text-stone-600 min-w-0 truncate">
-                  <strong className="font-medium text-stone-900">
-                    {memberMap[s.fromMemberId] ?? 'Member'}
-                  </strong>{' '}
-                  paid{' '}
-                  <strong className="font-medium text-stone-900">
-                    {memberMap[s.toMemberId] ?? 'Member'}
-                  </strong>
-                  {' · '}
-                  {s.settledAt.slice(0, 10)}
-                </span>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-semibold tabular-nums text-stone-900">
-                    {formatCents(s.amountCents, primaryCurrency)}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleRevertSettlement(s.id)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-stone-200 text-stone-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition disabled:opacity-40 cursor-pointer"
-                    title="Revert settlement"
-                  >
-                    <RotateCcw className="w-3 h-3" /> Revert
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      </div>
 
       {/* Group Actions */}
       <div className="flex items-center justify-between gap-3">

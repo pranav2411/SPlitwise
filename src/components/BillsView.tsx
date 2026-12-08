@@ -92,8 +92,8 @@ export function BillsView({ onEditBill }: BillsViewProps) {
   return (
     <div className="space-y-4">
       {/* Search & Filter Bar */}
-      <div className="space-y-2.5">
-        <div className="relative">
+      <div className="flex flex-col md:flex-row md:items-center gap-2.5">
+        <div className="relative flex-1">
           <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"

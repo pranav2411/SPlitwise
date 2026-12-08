@@ -359,7 +359,8 @@ export function AnalysisView() {
         </div>
       </div>
 
-      {/* Monthly Spend Bar Chart */}
+      {/* Monthly Spend & Category Breakdown */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
       <section className="bg-white border border-stone-200/80 rounded-2xl p-5">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-stone-900">Monthly spend</h3>
@@ -443,6 +444,7 @@ export function AnalysisView() {
           </div>
         )}
       </section>
+      </div>
 
       {/* Detailed Monthly Transactions */}
       <section className="bg-white border border-stone-200/80 rounded-2xl p-5">
