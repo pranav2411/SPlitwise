@@ -1,17 +1,18 @@
 import { useState } from 'react';
-import { BarChart3, PiggyBank, Plus, Receipt, Settings, Users, X } from 'lucide-react';
+import { BarChart3, CalendarClock, PiggyBank, Plus, Receipt, Settings, Users, X } from 'lucide-react';
 import type { Expense } from './types';
 import { AddBillModal } from './components/AddBillModal';
 import { AnalysisView } from './components/AnalysisView';
 import { AuthScreen } from './components/AuthScreen';
 import { BillsView } from './components/BillsView';
+import { EmiView } from './components/EmiView';
 import { SavingsView } from './components/SavingsView';
 import { SettingsModal } from './components/SettingsModal';
 import { SelectSheet } from './components/SelectSheet';
 import { SplitsView } from './components/SplitsView';
 import { LedgerProvider, useLedger } from './lib/store';
 
-type Tab = 'bills' | 'splits' | 'savings' | 'analysis';
+type Tab = 'bills' | 'splits' | 'emi' | 'savings' | 'analysis';
 
 function LedgerShell() {
   const { mode, loading, toast, dismissToast, user, groups, activeGroupId, setActiveGroupId } =
@@ -36,6 +37,7 @@ function LedgerShell() {
   const navItems: Array<{ id: Tab; label: string; icon: typeof Receipt }> = [
     { id: 'bills', label: 'Bills', icon: Receipt },
     { id: 'splits', label: 'Splits', icon: Users },
+    { id: 'emi', label: 'EMI', icon: CalendarClock },
     { id: 'savings', label: 'Savings', icon: PiggyBank },
     { id: 'analysis', label: 'Analysis', icon: BarChart3 },
   ];
@@ -147,6 +149,7 @@ function LedgerShell() {
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 space-y-4">
         {tab === 'bills' && <BillsView onEditBill={openEditBill} />}
         {tab === 'splits' && <SplitsView />}
+        {tab === 'emi' && <EmiView onEditBill={openEditBill} />}
         {tab === 'savings' && <SavingsView />}
         {tab === 'analysis' && <AnalysisView />}
       </main>
@@ -161,7 +164,7 @@ function LedgerShell() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
+              className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
                 active ? 'text-stone-900 bg-stone-100' : 'text-stone-400 hover:text-stone-600'
               }`}
             >

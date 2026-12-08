@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Check, FileText, Image, Sparkles, UserPlus, X } from 'lucide-react';
+import { CalendarClock, Camera, Check, FileText, Image, Sparkles, UserPlus, X } from 'lucide-react';
 import {
   CATEGORIES,
   INCOME_CATEGORIES,
@@ -11,7 +11,7 @@ import {
 import { CURRENCIES, formatCents, toCents } from '../lib/currency';
 import { fileToBase64, parseReceiptWithAI } from '../lib/receiptAi';
 import { computeEqualSplits, computePercentageSplits } from '../lib/splits';
-import { getErrorMessage, useLedger } from '../lib/store';
+import { getErrorMessage, isPersonalGroup, useLedger } from '../lib/store';
 import { supabase } from '../lib/supabase';
 import { SelectSheet } from './SelectSheet';
 
@@ -28,6 +28,10 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const [groupId, setGroupId] = useState(activeGroupId || groups[0]?.id || '');
+  const selectedGroupIsPersonal = useMemo(
+    () => isPersonalGroup(groups.find((g) => g.id === groupId)),
+    [groups, groupId]
+  );
   const groupMembers = useMemo(
     () => members.filter((m) => m.groupId === groupId),
     [members, groupId]
@@ -50,6 +54,11 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
   const [multiPayer, setMultiPayer] = useState(false);
   const [payerAmounts, setPayerAmounts] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
+
+  const [isEmi, setIsEmi] = useState(false);
+  const [emiMonthlyAmount, setEmiMonthlyAmount] = useState('');
+  const [emiTotalMonths, setEmiTotalMonths] = useState('');
+  const [emiPaidCount, setEmiPaidCount] = useState('0');
 
   const [splitMode, setSplitMode] = useState<SplitMode>('equal');
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
@@ -93,6 +102,18 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
         setPayerAmounts({});
       }
       setNotes(expenseToEdit.notes ?? '');
+      setIsEmi(Boolean(expenseToEdit.isEmi));
+      setEmiMonthlyAmount(
+        expenseToEdit.emiMonthlyAmountCents != null
+          ? String(expenseToEdit.emiMonthlyAmountCents / 100)
+          : ''
+      );
+      setEmiTotalMonths(
+        expenseToEdit.emiTotalMonths != null ? String(expenseToEdit.emiTotalMonths) : ''
+      );
+      setEmiPaidCount(
+        expenseToEdit.emiPaidCount != null ? String(expenseToEdit.emiPaidCount) : '0'
+      );
       setReceiptFile(null);
       setReceiptPreview(expenseToEdit.receiptUrl ?? null);
       if (!expenseToEdit.receiptUrl && expenseToEdit.receiptPath && supabase) {
@@ -143,6 +164,10 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
       setCategory('Food & Dining');
       setExpenseDate(new Date().toISOString().slice(0, 10));
       setNotes('');
+      setIsEmi(false);
+      setEmiMonthlyAmount('');
+      setEmiTotalMonths('');
+      setEmiPaidCount('0');
       setReceiptFile(null);
       setReceiptPreview(null);
       setAiParsed(false);
@@ -270,6 +295,24 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
     if (!title.trim()) return reportError('Please enter a bill title.');
     if (amountCents <= 0) return reportError('Please enter an amount greater than 0.');
 
+    let emiMonthlyCents: number | null = null;
+    let emiMonthsNum: number | null = null;
+    let emiPaidNum = 0;
+    if (entryType === 'expense' && isEmi) {
+      emiMonthlyCents = toCents(emiMonthlyAmount);
+      emiMonthsNum = parseInt(emiTotalMonths, 10);
+      emiPaidNum = parseInt(emiPaidCount || '0', 10);
+      if (emiMonthlyCents <= 0) {
+        return reportError('Please enter a valid monthly EMI amount.');
+      }
+      if (!Number.isFinite(emiMonthsNum) || emiMonthsNum < 1) {
+        return reportError('Total EMI months must be at least 1.');
+      }
+      if (!Number.isFinite(emiPaidNum) || emiPaidNum < 0 || emiPaidNum > emiMonthsNum) {
+        return reportError(`Paid count must be between 0 and ${emiMonthsNum}.`);
+      }
+    }
+
     let primaryPayerId = paidByMemberId;
     let payersPayload: Array<{ memberId: string; amountCents: number }> | undefined;
 
@@ -334,6 +377,10 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
         receiptFile,
         aiParsed,
         notes: notes.trim() || undefined,
+        isEmi: entryType === 'expense' && isEmi,
+        emiMonthlyAmountCents: entryType === 'expense' && isEmi ? emiMonthlyCents : null,
+        emiTotalMonths: entryType === 'expense' && isEmi ? emiMonthsNum : null,
+        emiPaidCount: entryType === 'expense' && isEmi ? emiPaidNum : 0,
       };
       if (expenseToEdit) {
         await updateExpense(expenseToEdit.id, payload);
@@ -683,6 +730,84 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
             />
           </div>
 
+          {/* Track as EMI */}
+          {entryType === 'expense' && (
+            <div className="pt-3 border-t border-stone-100 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isEmi}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setIsEmi(next);
+                      if (next && !emiTotalMonths) setEmiTotalMonths('12');
+                    }}
+                    className="w-4 h-4 rounded border-stone-300 accent-stone-900 cursor-pointer"
+                  />
+                  <CalendarClock className="w-3.5 h-3.5 text-stone-500" />
+                  Track as EMI
+                </label>
+                {isEmi && toCents(emiMonthlyAmount) > 0 && parseInt(emiTotalMonths, 10) > 0 && (
+                  <span className="text-[11px] text-stone-500 tabular-nums">
+                    EMI total:{' '}
+                    {formatCents(
+                      toCents(emiMonthlyAmount) * parseInt(emiTotalMonths, 10),
+                      currency
+                    )}
+                  </span>
+                )}
+              </div>
+
+              {isEmi && (
+                <div className="grid grid-cols-3 gap-2.5 p-3 rounded-xl bg-stone-50/80 border border-stone-200/70">
+                  <div>
+                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                      Monthly EMI *
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={emiMonthlyAmount}
+                      onChange={(e) => setEmiMonthlyAmount(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                      Total Months *
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={emiTotalMonths}
+                      onChange={(e) => setEmiTotalMonths(e.target.value)}
+                      placeholder="12"
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                      Paid Count
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={emiPaidCount}
+                      onChange={(e) => setEmiPaidCount(e.target.value)}
+                      placeholder="0"
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Split Section — Always visible for expenses, hidden for received income */}
           {entryType === 'expense' && (
           <div className="pt-3 border-t border-stone-100 space-y-2.5">
@@ -782,30 +907,32 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
               })}
             </div>
 
-            {/* Inline Add Friend (works for friends not using the app) */}
-            <div className="flex gap-2 pt-1">
-              <input
-                type="text"
-                value={inlineFriendName}
-                onChange={(e) => setInlineFriendName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleInlineAddFriend();
-                  }
-                }}
-                placeholder="Add friend by name (no app needed)..."
-                className="flex-1 px-3 py-1.5 text-xs rounded-xl border border-stone-200 bg-stone-50/50 focus:bg-white focus:outline-none"
-              />
-              <button
-                type="button"
-                disabled={addingFriend || !inlineFriendName.trim()}
-                onClick={handleInlineAddFriend}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40 cursor-pointer"
-              >
-                <UserPlus className="w-3.5 h-3.5" /> Add
-              </button>
-            </div>
+            {/* Inline Add Friend (works for friends not using the app, hidden for Personal group) */}
+            {!selectedGroupIsPersonal && (
+              <div className="flex gap-2 pt-1">
+                <input
+                  type="text"
+                  value={inlineFriendName}
+                  onChange={(e) => setInlineFriendName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleInlineAddFriend();
+                    }
+                  }}
+                  placeholder="Add friend by name (no app needed)..."
+                  className="flex-1 px-3 py-1.5 text-xs rounded-xl border border-stone-200 bg-stone-50/50 focus:bg-white focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={addingFriend || !inlineFriendName.trim()}
+                  onClick={handleInlineAddFriend}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" /> Add
+                </button>
+              </div>
+            )}
           </div>
           )}
 

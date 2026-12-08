@@ -16,6 +16,10 @@ import { isSupabaseConfigured, supabase } from './supabase';
 
 const LOCAL_STORAGE_KEY = 'ledger_local_state_v1';
 
+export function isPersonalGroup(group?: Pick<Group, 'name'> | null): boolean {
+  return (group?.name ?? '').trim().toLowerCase() === 'personal';
+}
+
 export function getErrorMessage(err: unknown, fallback = 'Something went wrong'): string {
   if (err instanceof Error) return err.message;
   if (typeof err === 'object' && err !== null && 'message' in err) {
@@ -40,6 +44,11 @@ export interface AddExpenseInput {
   receiptFile?: File | null;
   aiParsed?: boolean;
   notes?: string;
+  isEmi?: boolean;
+  emiMonthlyAmountCents?: number | null;
+  emiTotalMonths?: number | null;
+  emiPaidCount?: number | null;
+  emiLastPaidMonth?: string | null;
 }
 
 export interface AddSettlementInput {
@@ -85,6 +94,7 @@ interface LedgerContextValue {
   addExpense: (input: AddExpenseInput) => Promise<void>;
   updateExpense: (expenseId: string, input: AddExpenseInput) => Promise<void>;
   deleteExpense: (expenseId: string) => Promise<void>;
+  markEmiPaid: (expenseId: string) => Promise<void>;
   recordSettlement: (input: AddSettlementInput) => Promise<void>;
   deleteSettlement: (settlementId: string) => Promise<void>;
   createSavingsAccount: (name: string, currency: string, targetCents?: number | null) => Promise<void>;
@@ -146,9 +156,57 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
 
   const loadDemo = useCallback(() => {
     const state = loadLocalState();
+    let changed = false;
+    let nextGroups = state.groups;
+    let nextMembers = state.members;
+
+    // Ensure exactly one Personal group exists with only you in it
+    const personalGroups = nextGroups.filter((g) => isPersonalGroup(g));
+    let personalGroup = personalGroups[0];
+    if (!personalGroup) {
+      personalGroup = {
+        id: 'grp-personal',
+        name: 'Personal',
+        createdBy: state.profile.id,
+        createdAt: new Date().toISOString(),
+      };
+      nextGroups = [personalGroup, ...nextGroups];
+      changed = true;
+    } else if (personalGroups.length > 1) {
+      const keepId = personalGroup.id;
+      nextGroups = nextGroups.filter((g) => !isPersonalGroup(g) || g.id === keepId);
+      changed = true;
+    }
+
+    const personalMembers = nextMembers.filter((m) => m.groupId === personalGroup.id);
+    if (personalMembers.length === 0) {
+      nextMembers = [
+        ...nextMembers,
+        {
+          id: `mem-${crypto.randomUUID()}`,
+          groupId: personalGroup.id,
+          userId: state.profile.id,
+          name: state.profile.displayName,
+          email: state.profile.email,
+        },
+      ];
+      changed = true;
+    } else if (personalMembers.length > 1) {
+      const keepMember =
+        personalMembers.find((m) => m.userId === state.profile.id) ?? personalMembers[0];
+      nextMembers = nextMembers.filter(
+        (m) => m.groupId !== personalGroup.id || m.id === keepMember.id
+      );
+      changed = true;
+    }
+
+    if (changed) {
+      saveLocalState({ ...state, groups: nextGroups, members: nextMembers });
+    }
+
     setUser(state.profile);
-    setGroups(state.groups);
-    setMembers(state.members);
+    setGroups(nextGroups);
+    setMembers(nextMembers);
     setExpenses(
       state.expenses.map((e) => ({ ...e, entryType: e.entryType ?? 'expense' }))
     );
@@ -156,7 +214,9 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     setSavingsAccounts(state.savingsAccounts ?? []);
     setSavingsTransactions(state.savingsTransactions ?? []);
     setActiveGroupId((prev) =>
-      prev && state.groups.some((g) => g.id === prev) ? prev : (state.groups[0]?.id ?? null)
+      prev && nextGroups.some((g) => g.id === prev)
+        ? prev
+        : (nextGroups.find((g) => isPersonalGroup(g))?.id ?? nextGroups[0]?.id ?? null)
     );
     setLoading(false);
   }, []);
@@ -222,8 +282,9 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       createdAt: g.created_at,
     }));
 
-    // Auto-create a "Personal" group on first sign-in
-    if (loadedGroups.length === 0) {
+    // Always ensure a single "Personal" group exists with only the current user
+    const existingPersonalGroups = loadedGroups.filter((g) => isPersonalGroup(g));
+    if (existingPersonalGroups.length === 0) {
       const { data: newGroup } = await supabase
         .from('groups')
         .insert({ name: 'Personal', created_by: uid })
@@ -243,6 +304,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
             createdBy: newGroup.created_by,
             createdAt: newGroup.created_at,
           },
+          ...loadedGroups,
         ];
         const { data: refreshedMembers } = await supabase
           .from('group_members')
@@ -261,15 +323,42 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         }
       }
     } else {
-      setMembers(
-        (memRes.data ?? []).map((m) => ({
-          id: m.id,
-          groupId: m.group_id,
-          userId: m.user_id,
-          name: m.name,
-          email: m.email,
-        }))
-      );
+      if (existingPersonalGroups.length > 1) {
+        const keepId = existingPersonalGroups[0].id;
+        loadedGroups = loadedGroups.filter((g) => !isPersonalGroup(g) || g.id === keepId);
+      }
+      const personalId = existingPersonalGroups[0].id;
+      const loadedMembers = (memRes.data ?? []).map((m) => ({
+        id: m.id,
+        groupId: m.group_id,
+        userId: m.user_id,
+        name: m.name,
+        email: m.email,
+      }));
+      const personalMembers = loadedMembers.filter((m) => m.groupId === personalId);
+      if (personalMembers.length === 0) {
+        await supabase.from('group_members').insert({
+          group_id: personalId,
+          user_id: uid,
+          name: displayName,
+          email,
+        });
+        const { data: refreshedMembers } = await supabase
+          .from('group_members')
+          .select('*')
+          .order('created_at', { ascending: true });
+        setMembers(
+          (refreshedMembers ?? []).map((m) => ({
+            id: m.id,
+            groupId: m.group_id,
+            userId: m.user_id,
+            name: m.name,
+            email: m.email,
+          }))
+        );
+      } else {
+        setMembers(loadedMembers);
+      }
     }
 
     // Resolve signed URLs for receipts
@@ -324,6 +413,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         receiptUrl: e.receipt_path ? signedUrlMap[e.receipt_path] ?? null : null,
         aiParsed: Boolean(e.ai_parsed),
         notes: e.notes,
+        isEmi: Boolean(e.is_emi),
+        emiMonthlyAmountCents:
+          e.emi_monthly_amount_cents != null ? Number(e.emi_monthly_amount_cents) : null,
+        emiTotalMonths: e.emi_total_months != null ? Number(e.emi_total_months) : null,
+        emiPaidCount: e.emi_paid_count != null ? Number(e.emi_paid_count) : 0,
+        emiLastPaidMonth: e.emi_last_paid_month ?? null,
         createdAt: e.created_at,
         splits: (e.expense_splits ?? []).map((s: Record<string, unknown>) => ({
           id: s.id as string,
@@ -372,7 +467,9 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       );
     }
     setActiveGroupId((prev) =>
-      prev && loadedGroups.some((g) => g.id === prev) ? prev : (loadedGroups[0]?.id ?? null)
+      prev && loadedGroups.some((g) => g.id === prev)
+        ? prev
+        : (loadedGroups.find((g) => isPersonalGroup(g))?.id ?? loadedGroups[0]?.id ?? null)
     );
     setLoading(false);
     };
@@ -457,6 +554,9 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   const createGroup = async (name: string): Promise<Group> => {
     const trimmed = name.trim();
     if (!trimmed) throw new Error('Group name is required');
+    if (trimmed.toLowerCase() === 'personal' && groups.some((g) => isPersonalGroup(g))) {
+      throw new Error('You already have a Personal group.');
+    }
 
     if (mode === 'demo') {
       const state = loadLocalState();
@@ -512,6 +612,13 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   const renameGroup = async (groupId: string, name: string): Promise<void> => {
     const trimmed = name.trim();
     if (!trimmed) throw new Error('Group name is required');
+    const target = groups.find((g) => g.id === groupId);
+    if (isPersonalGroup(target)) {
+      throw new Error('The Personal group cannot be renamed.');
+    }
+    if (trimmed.toLowerCase() === 'personal' && groups.some((g) => isPersonalGroup(g))) {
+      throw new Error('You already have a Personal group.');
+    }
 
     if (mode === 'demo') {
       const state = loadLocalState();
@@ -533,6 +640,10 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   };
 
   const deleteGroup = async (groupId: string): Promise<void> => {
+    const target = groups.find((g) => g.id === groupId);
+    if (isPersonalGroup(target)) {
+      throw new Error('The Personal group cannot be deleted.');
+    }
     const hasExpenses = expenses.some((e) => e.groupId === groupId);
     if (hasExpenses) {
       throw new Error('Delete or move bills in this group before deleting it.');
@@ -563,6 +674,10 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   ): Promise<GroupMember> => {
     const trimmed = name.trim();
     if (!trimmed) throw new Error('Member name is required');
+    const targetGroup = groups.find((g) => g.id === groupId);
+    if (isPersonalGroup(targetGroup)) {
+      throw new Error('Personal group only includes you — create a shared group to add others.');
+    }
 
     if (mode === 'demo') {
       const state = loadLocalState();
@@ -663,6 +778,11 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         receiptMime,
         aiParsed: Boolean(input.aiParsed),
         notes: input.notes || null,
+        isEmi: Boolean(input.isEmi),
+        emiMonthlyAmountCents: input.isEmi ? (input.emiMonthlyAmountCents ?? null) : null,
+        emiTotalMonths: input.isEmi ? (input.emiTotalMonths ?? null) : null,
+        emiPaidCount: input.isEmi ? (input.emiPaidCount ?? 0) : 0,
+        emiLastPaidMonth: input.isEmi ? (input.emiLastPaidMonth ?? null) : null,
         createdAt: new Date().toISOString(),
         splits: input.splits.map((s) => ({
           id: `sp-${crypto.randomUUID()}`,
@@ -714,6 +834,11 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         receipt_mime: receiptMime,
         ai_parsed: Boolean(input.aiParsed),
         notes: input.notes || null,
+        is_emi: Boolean(input.isEmi),
+        emi_monthly_amount_cents: input.isEmi ? (input.emiMonthlyAmountCents ?? null) : null,
+        emi_total_months: input.isEmi ? (input.emiTotalMonths ?? null) : null,
+        emi_paid_count: input.isEmi ? (input.emiPaidCount ?? 0) : 0,
+        emi_last_paid_month: input.isEmi ? (input.emiLastPaidMonth ?? null) : null,
       })
       .select()
       .single();
@@ -778,6 +903,31 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         receiptMime,
         aiParsed: Boolean(input.aiParsed ?? existing.aiParsed),
         notes: input.notes || null,
+        isEmi: input.isEmi !== undefined ? Boolean(input.isEmi) : Boolean(existing.isEmi),
+        emiMonthlyAmountCents:
+          input.isEmi !== undefined
+            ? input.isEmi
+              ? (input.emiMonthlyAmountCents ?? null)
+              : null
+            : (existing.emiMonthlyAmountCents ?? null),
+        emiTotalMonths:
+          input.isEmi !== undefined
+            ? input.isEmi
+              ? (input.emiTotalMonths ?? null)
+              : null
+            : (existing.emiTotalMonths ?? null),
+        emiPaidCount:
+          input.isEmi !== undefined
+            ? input.isEmi
+              ? (input.emiPaidCount ?? 0)
+              : 0
+            : (existing.emiPaidCount ?? 0),
+        emiLastPaidMonth:
+          input.isEmi !== undefined
+            ? input.isEmi
+              ? (input.emiLastPaidMonth ?? existing.emiLastPaidMonth ?? null)
+              : null
+            : (existing.emiLastPaidMonth ?? null),
         splits: input.splits.map((s) => ({
           id: `sp-${crypto.randomUUID()}`,
           expenseId,
@@ -826,6 +976,31 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         receipt_path: receiptPath,
         receipt_mime: receiptMime,
         notes: input.notes || null,
+        is_emi: input.isEmi !== undefined ? Boolean(input.isEmi) : Boolean(existing?.isEmi),
+        emi_monthly_amount_cents:
+          input.isEmi !== undefined
+            ? input.isEmi
+              ? (input.emiMonthlyAmountCents ?? null)
+              : null
+            : (existing?.emiMonthlyAmountCents ?? null),
+        emi_total_months:
+          input.isEmi !== undefined
+            ? input.isEmi
+              ? (input.emiTotalMonths ?? null)
+              : null
+            : (existing?.emiTotalMonths ?? null),
+        emi_paid_count:
+          input.isEmi !== undefined
+            ? input.isEmi
+              ? (input.emiPaidCount ?? 0)
+              : 0
+            : (existing?.emiPaidCount ?? 0),
+        emi_last_paid_month:
+          input.isEmi !== undefined
+            ? input.isEmi
+              ? (input.emiLastPaidMonth ?? existing?.emiLastPaidMonth ?? null)
+              : null
+            : (existing?.emiLastPaidMonth ?? null),
       })
       .eq('id', expenseId);
 
@@ -900,6 +1075,112 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     }
     const { error } = await supabase.from('expenses').delete().eq('id', expenseId);
     if (error) throw error;
+    await refresh();
+  };
+
+  const markEmiPaid = async (expenseId: string): Promise<void> => {
+    const target = expenses.find((e) => e.id === expenseId);
+    if (!target || !target.isEmi) throw new Error('EMI record not found');
+    const monthlyCents = target.emiMonthlyAmountCents ?? 0;
+    const totalMonths = target.emiTotalMonths ?? 0;
+    const currentPaid = target.emiPaidCount ?? 0;
+    if (monthlyCents <= 0 || totalMonths <= 0) {
+      throw new Error('Invalid EMI configuration');
+    }
+    if (currentPaid >= totalMonths) {
+      throw new Error('All EMI installments are already paid');
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    const currentMonth = today.slice(0, 7);
+    const nextPaid = currentPaid + 1;
+
+    const personalGroup = groups.find((g) => isPersonalGroup(g));
+    const personalGroupId = personalGroup?.id ?? target.groupId;
+    const personalMember =
+      members.find((m) => m.groupId === personalGroupId && m.userId === user?.id) ??
+      members.find((m) => m.groupId === personalGroupId);
+    const payerId = personalMember?.id ?? target.paidByMemberId;
+
+    const billTitle = `${target.title} (EMI ${nextPaid}/${totalMonths})`;
+    const billNotes = `Auto-logged from EMI tracker (${nextPaid} of ${totalMonths} paid)`;
+
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      const billId = `exp-${crypto.randomUUID()}`;
+      const newBill: Expense = {
+        id: billId,
+        groupId: personalGroupId,
+        createdBy: state.profile.id,
+        entryType: 'expense',
+        title: billTitle,
+        merchant: target.merchant ?? null,
+        amountCents: monthlyCents,
+        currency: target.currency,
+        category: target.category,
+        expenseDate: today,
+        paidByMemberId: payerId,
+        aiParsed: false,
+        notes: billNotes,
+        isEmi: false,
+        createdAt: new Date().toISOString(),
+        splits: [{ id: `sp-${crypto.randomUUID()}`, expenseId: billId, memberId: payerId, amountCents: monthlyCents }],
+      };
+
+      saveLocalState({
+        ...state,
+        expenses: [
+          newBill,
+          ...state.expenses.map((e) =>
+            e.id === expenseId
+              ? { ...e, emiPaidCount: nextPaid, emiLastPaidMonth: currentMonth }
+              : e
+          ),
+        ],
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase || !user) throw new Error('Not signed in');
+
+    const { error: updErr } = await supabase
+      .from('expenses')
+      .update({
+        emi_paid_count: nextPaid,
+        emi_last_paid_month: currentMonth,
+      })
+      .eq('id', expenseId);
+    if (updErr) throw updErr;
+
+    const { data: billExp, error: billErr } = await supabase
+      .from('expenses')
+      .insert({
+        group_id: personalGroupId,
+        created_by: user.id,
+        entry_type: 'expense',
+        title: billTitle,
+        merchant: target.merchant || null,
+        amount_cents: monthlyCents,
+        currency: target.currency,
+        category: target.category,
+        expense_date: today,
+        paid_by_member_id: payerId,
+        ai_parsed: false,
+        notes: billNotes,
+        is_emi: false,
+      })
+      .select()
+      .single();
+    if (billErr || !billExp) throw billErr ?? new Error('Failed to log Personal bill');
+
+    const { error: splitErr } = await supabase.from('expense_splits').insert({
+      expense_id: billExp.id,
+      member_id: payerId,
+      amount_cents: monthlyCents,
+    });
+    if (splitErr) throw splitErr;
+
     await refresh();
   };
 
@@ -1116,6 +1397,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         addExpense,
         updateExpense,
         deleteExpense,
+        markEmiPaid,
         recordSettlement,
         deleteSettlement,
         createSavingsAccount,

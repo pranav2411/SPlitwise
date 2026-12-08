@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { formatCents, toCents } from '../lib/currency';
 import { computeMemberBalances, simplifyDebts } from '../lib/splits';
-import { getErrorMessage, useLedger } from '../lib/store';
+import { getErrorMessage, isPersonalGroup, useLedger } from '../lib/store';
 
 export function SplitsView() {
   const {
@@ -50,6 +50,7 @@ export function SplitsView() {
   const [busy, setBusy] = useState(false);
 
   const currentGroup = groups.find((g) => g.id === activeGroupId) ?? groups[0];
+  const currentIsPersonal = isPersonalGroup(currentGroup);
   const groupMembers = useMemo(
     () => members.filter((m) => m.groupId === currentGroup?.id),
     [members, currentGroup]
@@ -253,17 +254,19 @@ export function SplitsView() {
             {!renamingGroup ? (
               <div className="flex items-center gap-1.5 mt-0.5">
                 <p className="text-xs text-stone-500">{currentGroup.name}</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRenameDraft(currentGroup.name);
-                    setRenamingGroup(true);
-                  }}
-                  className="p-0.5 rounded text-stone-400 hover:text-stone-900 cursor-pointer"
-                  title="Rename group"
-                >
-                  <Pencil className="w-3 h-3" />
-                </button>
+                {!currentIsPersonal && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenameDraft(currentGroup.name);
+                      setRenamingGroup(true);
+                    }}
+                    className="p-0.5 rounded text-stone-400 hover:text-stone-900 cursor-pointer"
+                    title="Rename group"
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                )}
               </div>
             ) : (
               <form
@@ -668,39 +671,45 @@ export function SplitsView() {
           })}
         </div>
 
-        {/* Add Friend to Group */}
-        <form
-          onSubmit={handleAddMember}
-          className="mt-4 pt-4 border-t border-stone-100 flex flex-col sm:flex-row gap-2"
-        >
-          <input
-            type="text"
-            value={newMemberName}
-            onChange={(e) => setNewMemberName(e.target.value)}
-            placeholder="Friend's name (no app account needed)"
-            className="flex-1 px-3 py-2 text-sm rounded-xl border border-stone-200 bg-stone-50/50 focus:bg-white focus:outline-none"
-          />
-          <input
-            type="email"
-            value={newMemberEmail}
-            onChange={(e) => setNewMemberEmail(e.target.value)}
-            placeholder="Email (optional, for app sync)"
-            className="flex-1 px-3 py-2 text-sm rounded-xl border border-stone-200 bg-stone-50/50 focus:bg-white focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={busy || !newMemberName.trim()}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-stone-900 text-stone-50 text-xs font-medium hover:bg-stone-800 transition disabled:opacity-40 cursor-pointer"
+        {/* Add Friend to Group (hidden for Personal solo group) */}
+        {currentIsPersonal ? (
+          <p className="mt-4 pt-4 border-t border-stone-100 text-xs text-stone-500">
+            Personal group is for solo tracking only — no extra people can be added. Create a shared group below to split bills with friends.
+          </p>
+        ) : (
+          <form
+            onSubmit={handleAddMember}
+            className="mt-4 pt-4 border-t border-stone-100 flex flex-col sm:flex-row gap-2"
           >
-            <UserPlus className="w-3.5 h-3.5" /> Add person
-          </button>
-        </form>
+            <input
+              type="text"
+              value={newMemberName}
+              onChange={(e) => setNewMemberName(e.target.value)}
+              placeholder="Friend's name (no app account needed)"
+              className="flex-1 px-3 py-2 text-sm rounded-xl border border-stone-200 bg-stone-50/50 focus:bg-white focus:outline-none"
+            />
+            <input
+              type="email"
+              value={newMemberEmail}
+              onChange={(e) => setNewMemberEmail(e.target.value)}
+              placeholder="Email (optional, for app sync)"
+              className="flex-1 px-3 py-2 text-sm rounded-xl border border-stone-200 bg-stone-50/50 focus:bg-white focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={busy || !newMemberName.trim()}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-stone-900 text-stone-50 text-xs font-medium hover:bg-stone-800 transition disabled:opacity-40 cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" /> Add person
+            </button>
+          </form>
+        )}
       </section>
       </div>
 
       {/* Group Actions */}
       <div className="flex items-center justify-between gap-3">
-        {groups.length > 1 && groupExpenses.length === 0 ? (
+        {!currentIsPersonal && groups.length > 1 && groupExpenses.length === 0 ? (
           <button
             type="button"
             disabled={busy}

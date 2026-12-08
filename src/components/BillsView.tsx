@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  CalendarClock,
   ChevronLeft,
   ChevronRight,
   FileText,
@@ -181,6 +182,15 @@ export function BillsView({ onEditBill }: BillsViewProps) {
                     {isIncome && (
                       <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-50 text-[10px] font-medium text-emerald-700">
                         Received
+                      </span>
+                    )}
+                    {exp.isEmi && exp.emiTotalMonths && (
+                      <span
+                        title="Tracked as EMI"
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-50 text-[10px] font-medium text-amber-700"
+                      >
+                        <CalendarClock className="w-2.5 h-2.5" /> EMI {exp.emiPaidCount ?? 0}/
+                        {exp.emiTotalMonths}
                       </span>
                     )}
                     {exp.aiParsed && (

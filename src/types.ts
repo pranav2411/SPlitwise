@@ -79,6 +79,11 @@ export interface Expense {
   receiptUrl?: string | null; // resolved signed url or data url
   aiParsed: boolean;
   notes?: string | null;
+  isEmi?: boolean;
+  emiMonthlyAmountCents?: number | null;
+  emiTotalMonths?: number | null;
+  emiPaidCount?: number | null;
+  emiLastPaidMonth?: string | null; // YYYY-MM
   createdAt: string;
   splits: ExpenseSplit[];
 }
