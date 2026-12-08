@@ -14,10 +14,31 @@ import { LedgerProvider, useLedger } from './lib/store';
 
 type Tab = 'bills' | 'splits' | 'emi' | 'savings' | 'analysis';
 
+const ACTIVE_TAB_KEY = 'ledger_active_tab_v1';
+const VALID_TABS: Tab[] = ['bills', 'splits', 'emi', 'savings', 'analysis'];
+
+function readSavedTab(): Tab {
+  try {
+    const saved = localStorage.getItem(ACTIVE_TAB_KEY) as Tab | null;
+    if (saved && VALID_TABS.includes(saved)) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'bills';
+}
+
 function LedgerShell() {
   const { mode, loading, toast, dismissToast, user, groups, activeGroupId, setActiveGroupId } =
     useLedger();
-  const [tab, setTab] = useState<Tab>('bills');
+  const [tab, setTabState] = useState<Tab>(readSavedTab);
+  const setTab = (next: Tab) => {
+    setTabState(next);
+    try {
+      localStorage.setItem(ACTIVE_TAB_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [billModalOpen, setBillModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);

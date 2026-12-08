@@ -15,6 +15,7 @@ import { fileToBase64 } from './receiptAi';
 import { isSupabaseConfigured, supabase } from './supabase';
 
 const LOCAL_STORAGE_KEY = 'ledger_local_state_v1';
+const ACTIVE_GROUP_KEY = 'ledger_active_group_v1';
 
 export function isPersonalGroup(group?: Pick<Group, 'name'> | null): boolean {
   return (group?.name ?? '').trim().toLowerCase() === 'personal';
@@ -153,7 +154,25 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   const [settlements, setSettlements] = useState<Settlement[]>([]);
   const [savingsAccounts, setSavingsAccounts] = useState<SavingsAccount[]>([]);
   const [savingsTransactions, setSavingsTransactions] = useState<SavingsTransaction[]>([]);
-  const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
+  const [activeGroupId, setActiveGroupIdState] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(ACTIVE_GROUP_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const setActiveGroupId = useCallback((id: string | null) => {
+    setActiveGroupIdState(id);
+    try {
+      if (id) {
+        localStorage.setItem(ACTIVE_GROUP_KEY, id);
+      } else {
+        localStorage.removeItem(ACTIVE_GROUP_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
   const cloudLoadPromiseRef = useRef<Promise<void> | null>(null);
 
   const loadDemo = useCallback(() => {
@@ -215,11 +234,18 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     setSettlements(state.settlements);
     setSavingsAccounts(state.savingsAccounts ?? []);
     setSavingsTransactions(state.savingsTransactions ?? []);
-    setActiveGroupId((prev) =>
-      prev && nextGroups.some((g) => g.id === prev)
-        ? prev
-        : (nextGroups.find((g) => isPersonalGroup(g))?.id ?? nextGroups[0]?.id ?? null)
-    );
+    setActiveGroupIdState((prev) => {
+      const resolved =
+        prev && nextGroups.some((g) => g.id === prev)
+          ? prev
+          : (nextGroups.find((g) => isPersonalGroup(g))?.id ?? nextGroups[0]?.id ?? null);
+      try {
+        if (resolved) localStorage.setItem(ACTIVE_GROUP_KEY, resolved);
+      } catch {
+        // ignore
+      }
+      return resolved;
+    });
     setLoading(false);
   }, []);
 
@@ -469,11 +495,18 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         }))
       );
     }
-    setActiveGroupId((prev) =>
-      prev && loadedGroups.some((g) => g.id === prev)
-        ? prev
-        : (loadedGroups.find((g) => isPersonalGroup(g))?.id ?? loadedGroups[0]?.id ?? null)
-    );
+    setActiveGroupIdState((prev) => {
+      const resolved =
+        prev && loadedGroups.some((g) => g.id === prev)
+          ? prev
+          : (loadedGroups.find((g) => isPersonalGroup(g))?.id ?? loadedGroups[0]?.id ?? null);
+      try {
+        if (resolved) localStorage.setItem(ACTIVE_GROUP_KEY, resolved);
+      } catch {
+        // ignore
+      }
+      return resolved;
+    });
     setLoading(false);
     };
 
