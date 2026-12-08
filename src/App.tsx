@@ -149,7 +149,7 @@ function LedgerShell() {
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 space-y-4">
         {tab === 'bills' && <BillsView onEditBill={openEditBill} />}
         {tab === 'splits' && <SplitsView />}
-        {tab === 'emi' && <EmiView onEditBill={openEditBill} />}
+        {tab === 'emi' && <EmiView />}
         {tab === 'savings' && <SavingsView />}
         {tab === 'analysis' && <AnalysisView />}
       </main>

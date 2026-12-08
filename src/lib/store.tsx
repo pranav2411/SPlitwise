@@ -50,6 +50,7 @@ export interface AddExpenseInput {
   emiPaidCount?: number | null;
   emiLastPaidMonth?: string | null;
   emiDueDay?: number | null;
+  linkedEmiId?: string | null;
 }
 
 export interface AddSettlementInput {
@@ -796,9 +797,19 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         })),
       };
 
+      const linkedMonth = input.expenseDate.slice(0, 7);
+      const nextExpenses = state.expenses.map((e) => {
+        if (input.linkedEmiId && e.id === input.linkedEmiId && e.isEmi) {
+          const total = e.emiTotalMonths ?? 0;
+          const nextPaid = Math.min(total, (e.emiPaidCount ?? 0) + 1);
+          return { ...e, emiPaidCount: nextPaid, emiLastPaidMonth: linkedMonth };
+        }
+        return e;
+      });
+
       saveLocalState({
         ...state,
-        expenses: [newExpense, ...state.expenses],
+        expenses: [newExpense, ...nextExpenses],
       });
       loadDemo();
       return;
@@ -867,6 +878,23 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       }));
       const { error: payerErr } = await supabase.from('expense_payers').insert(payerRows);
       if (payerErr) throw payerErr;
+    }
+
+    if (input.linkedEmiId) {
+      const linkedEmi = expenses.find((e) => e.id === input.linkedEmiId && e.isEmi);
+      if (linkedEmi) {
+        const total = linkedEmi.emiTotalMonths ?? 0;
+        const nextPaid = Math.min(total, (linkedEmi.emiPaidCount ?? 0) + 1);
+        const linkedMonth = input.expenseDate.slice(0, 7);
+        const { error: emiUpdErr } = await supabase
+          .from('expenses')
+          .update({
+            emi_paid_count: nextPaid,
+            emi_last_paid_month: linkedMonth,
+          })
+          .eq('id', linkedEmi.id);
+        if (emiUpdErr) throw emiUpdErr;
+      }
     }
 
     await refresh();

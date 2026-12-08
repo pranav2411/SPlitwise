@@ -22,8 +22,16 @@ interface AddBillModalProps {
 }
 
 export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillModalProps) {
-  const { groups, members, activeGroupId, addExpense, updateExpense, addMember, showToast } =
-    useLedger();
+  const {
+    groups,
+    members,
+    expenses,
+    activeGroupId,
+    addExpense,
+    updateExpense,
+    addMember,
+    showToast,
+  } = useLedger();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
@@ -55,11 +63,22 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
   const [payerAmounts, setPayerAmounts] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
 
-  const [isEmi, setIsEmi] = useState(false);
-  const [emiMonthlyAmount, setEmiMonthlyAmount] = useState('');
-  const [emiTotalMonths, setEmiTotalMonths] = useState('');
-  const [emiPaidCount, setEmiPaidCount] = useState('0');
-  const [emiDueDay, setEmiDueDay] = useState('');
+  const [isEmiPayment, setIsEmiPayment] = useState(false);
+  const [selectedEmiId, setSelectedEmiId] = useState('');
+
+  const personalGroup = useMemo(() => groups.find((g) => isPersonalGroup(g)), [groups]);
+  const activeEmis = useMemo(
+    () =>
+      expenses.filter(
+        (e) =>
+          e.isEmi &&
+          e.entryType !== 'income' &&
+          (!personalGroup || e.groupId === personalGroup.id) &&
+          (e.emiTotalMonths ?? 0) > (e.emiPaidCount ?? 0) &&
+          (e.emiMonthlyAmountCents ?? 0) > 0
+      ),
+    [expenses, personalGroup]
+  );
 
   const [splitMode, setSplitMode] = useState<SplitMode>('equal');
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
@@ -103,21 +122,8 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
         setPayerAmounts({});
       }
       setNotes(expenseToEdit.notes ?? '');
-      setIsEmi(Boolean(expenseToEdit.isEmi));
-      setEmiMonthlyAmount(
-        expenseToEdit.emiMonthlyAmountCents != null
-          ? String(expenseToEdit.emiMonthlyAmountCents / 100)
-          : ''
-      );
-      setEmiTotalMonths(
-        expenseToEdit.emiTotalMonths != null ? String(expenseToEdit.emiTotalMonths) : ''
-      );
-      setEmiPaidCount(
-        expenseToEdit.emiPaidCount != null ? String(expenseToEdit.emiPaidCount) : '0'
-      );
-      setEmiDueDay(
-        expenseToEdit.emiDueDay != null ? String(expenseToEdit.emiDueDay) : ''
-      );
+      setIsEmiPayment(false);
+      setSelectedEmiId('');
       setReceiptFile(null);
       setReceiptPreview(expenseToEdit.receiptUrl ?? null);
       if (!expenseToEdit.receiptUrl && expenseToEdit.receiptPath && supabase) {
@@ -168,11 +174,8 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
       setCategory('Food & Dining');
       setExpenseDate(new Date().toISOString().slice(0, 10));
       setNotes('');
-      setIsEmi(false);
-      setEmiMonthlyAmount('');
-      setEmiTotalMonths('');
-      setEmiPaidCount('0');
-      setEmiDueDay('');
+      setIsEmiPayment(false);
+      setSelectedEmiId('');
       setReceiptFile(null);
       setReceiptPreview(null);
       setAiParsed(false);
@@ -299,31 +302,8 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
     const amountCents = toCents(amount);
     if (!title.trim()) return reportError('Please enter a bill title.');
     if (amountCents <= 0) return reportError('Please enter an amount greater than 0.');
-
-    let emiMonthlyCents: number | null = null;
-    let emiMonthsNum: number | null = null;
-    let emiPaidNum = 0;
-    let emiDueDayNum: number | null = null;
-    if (entryType === 'expense' && isEmi) {
-      emiMonthlyCents = toCents(emiMonthlyAmount);
-      emiMonthsNum = parseInt(emiTotalMonths, 10);
-      emiPaidNum = parseInt(emiPaidCount || '0', 10);
-      if (emiMonthlyCents <= 0) {
-        return reportError('Please enter a valid monthly EMI amount.');
-      }
-      if (!Number.isFinite(emiMonthsNum) || emiMonthsNum < 1) {
-        return reportError('Total EMI months must be at least 1.');
-      }
-      if (!Number.isFinite(emiPaidNum) || emiPaidNum < 0 || emiPaidNum > emiMonthsNum) {
-        return reportError(`Paid count must be between 0 and ${emiMonthsNum}.`);
-      }
-      if (emiDueDay.trim()) {
-        const parsedDay = parseInt(emiDueDay, 10);
-        if (!Number.isFinite(parsedDay) || parsedDay < 1 || parsedDay > 31) {
-          return reportError('EMI due day must be between 1 and 31.');
-        }
-        emiDueDayNum = parsedDay;
-      }
+    if (!expenseToEdit && entryType === 'expense' && isEmiPayment && !selectedEmiId) {
+      return reportError('Please select which EMI this bill is paying.');
     }
 
     let primaryPayerId = paidByMemberId;
@@ -390,11 +370,10 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
         receiptFile,
         aiParsed,
         notes: notes.trim() || undefined,
-        isEmi: entryType === 'expense' && isEmi,
-        emiMonthlyAmountCents: entryType === 'expense' && isEmi ? emiMonthlyCents : null,
-        emiTotalMonths: entryType === 'expense' && isEmi ? emiMonthsNum : null,
-        emiPaidCount: entryType === 'expense' && isEmi ? emiPaidNum : 0,
-        emiDueDay: entryType === 'expense' && isEmi ? emiDueDayNum : null,
+        linkedEmiId:
+          !expenseToEdit && entryType === 'expense' && isEmiPayment && selectedEmiId
+            ? selectedEmiId
+            : null,
       };
       if (expenseToEdit) {
         await updateExpense(expenseToEdit.id, payload);
@@ -744,95 +723,78 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
             />
           </div>
 
-          {/* Track as EMI */}
-          {entryType === 'expense' && (
+          {/* EMI Payment Selector (only for new expense bills) */}
+          {!expenseToEdit && entryType === 'expense' && (
             <div className="pt-3 border-t border-stone-100 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isEmi}
-                    onChange={(e) => {
-                      const next = e.target.checked;
-                      setIsEmi(next);
-                      if (next && !emiTotalMonths) setEmiTotalMonths('12');
-                    }}
-                    className="w-4 h-4 rounded border-stone-300 accent-stone-900 cursor-pointer"
-                  />
-                  <CalendarClock className="w-3.5 h-3.5 text-stone-500" />
-                  Track as EMI
-                </label>
-                {isEmi && toCents(emiMonthlyAmount) > 0 && parseInt(emiTotalMonths, 10) > 0 && (
-                  <span className="text-[11px] text-stone-500 tabular-nums">
-                    EMI total:{' '}
-                    {formatCents(
-                      toCents(emiMonthlyAmount) * parseInt(emiTotalMonths, 10),
-                      currency
-                    )}
-                  </span>
-                )}
-              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isEmiPayment}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setIsEmiPayment(checked);
+                    if (!checked) {
+                      setSelectedEmiId('');
+                    } else if (activeEmis.length === 1) {
+                      const emi = activeEmis[0];
+                      const nextPaid = (emi.emiPaidCount ?? 0) + 1;
+                      const total = emi.emiTotalMonths ?? 0;
+                      setSelectedEmiId(emi.id);
+                      if (personalGroup) setGroupId(personalGroup.id);
+                      setTitle(`${emi.title} (EMI ${nextPaid}/${total})`);
+                      setMerchant(emi.merchant ?? '');
+                      setAmount(String((emi.emiMonthlyAmountCents ?? 0) / 100));
+                      setCurrency(emi.currency);
+                      setCategory(emi.category);
+                      setNotes(`EMI installment ${nextPaid} of ${total}`);
+                    }
+                  }}
+                  className="w-4 h-4 rounded border-stone-300 accent-stone-900 cursor-pointer"
+                />
+                <CalendarClock className="w-3.5 h-3.5 text-stone-500" />
+                This is an EMI payment
+              </label>
 
-              {isEmi && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-xl bg-stone-50/80 border border-stone-200/70">
+              {isEmiPayment && (
+                activeEmis.length === 0 ? (
+                  <p className="text-[11px] text-stone-500 bg-stone-50 rounded-xl px-3 py-2 border border-stone-200/70">
+                    No active EMIs found. Create an EMI in the <strong>EMI</strong> tab first.
+                  </p>
+                ) : (
                   <div>
                     <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                      Monthly EMI *
+                      Select EMI *
                     </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={emiMonthlyAmount}
-                      onChange={(e) => setEmiMonthlyAmount(e.target.value)}
-                      placeholder="0.00"
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
+                    <SelectSheet
+                      value={selectedEmiId}
+                      onChange={(emiId) => {
+                        setSelectedEmiId(emiId);
+                        const emi = activeEmis.find((x) => x.id === emiId);
+                        if (emi) {
+                          const nextPaid = (emi.emiPaidCount ?? 0) + 1;
+                          const total = emi.emiTotalMonths ?? 0;
+                          if (personalGroup) setGroupId(personalGroup.id);
+                          setTitle(`${emi.title} (EMI ${nextPaid}/${total})`);
+                          setMerchant(emi.merchant ?? '');
+                          setAmount(String((emi.emiMonthlyAmountCents ?? 0) / 100));
+                          setCurrency(emi.currency);
+                          setCategory(emi.category);
+                          setNotes(`EMI installment ${nextPaid} of ${total}`);
+                        }
+                      }}
+                      title="Select EMI"
+                      placeholder="Choose an active EMI..."
+                      options={activeEmis.map((emi) => ({
+                        value: emi.id,
+                        label: `${emi.title} — ${formatCents(
+                          emi.emiMonthlyAmountCents ?? 0,
+                          emi.currency
+                        )}/mo (${emi.emiPaidCount ?? 0}/${emi.emiTotalMonths ?? 0} paid)`,
+                      }))}
+                      triggerClassName="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white hover:border-stone-300"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                      Total Months *
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      step="1"
-                      value={emiTotalMonths}
-                      onChange={(e) => setEmiTotalMonths(e.target.value)}
-                      placeholder="12"
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                      Paid Count
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={emiPaidCount}
-                      onChange={(e) => setEmiPaidCount(e.target.value)}
-                      placeholder="0"
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                      Due Day (1–31)
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="31"
-                      step="1"
-                      value={emiDueDay}
-                      onChange={(e) => setEmiDueDay(e.target.value)}
-                      placeholder="e.g. 5"
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
-                    />
-                  </div>
-                </div>
+                )
               )}
             </div>
           )}
