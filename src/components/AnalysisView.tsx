@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Download, X } from 'lucide-react';
 import { formatCents } from '../lib/currency';
 import { useLedger } from '../lib/store';
 import { SelectSheet } from './SelectSheet';
@@ -13,12 +14,18 @@ function formatMonthLabel(ym: string): string {
 }
 
 export function AnalysisView() {
-  const { expenses, members, groups, user, activeGroupId } = useLedger();
+  const { expenses, members, groups, user, activeGroupId, showToast } = useLedger();
   const [scope, setScope] = useState<'group' | 'personal' | 'all'>('group');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
+  const [selectedDay, setSelectedDay] = useState<string>('');
 
   const personalGroupIds = useMemo(
     () => new Set(groups.filter((g) => g.name.toLowerCase() === 'personal').map((g) => g.id)),
+    [groups]
+  );
+
+  const groupMap = useMemo(
+    () => Object.fromEntries(groups.map((g) => [g.id, g.name])),
     [groups]
   );
 
@@ -45,9 +52,12 @@ export function AnalysisView() {
   }, [scopedExpenses]);
 
   const monthFilteredExpenses = useMemo(() => {
-    if (selectedMonth === 'all') return scopedExpenses;
-    return scopedExpenses.filter((e) => e.expenseDate.startsWith(selectedMonth));
-  }, [scopedExpenses, selectedMonth]);
+    return scopedExpenses.filter((e) => {
+      if (selectedDay) return e.expenseDate === selectedDay;
+      if (selectedMonth !== 'all') return e.expenseDate.startsWith(selectedMonth);
+      return true;
+    });
+  }, [scopedExpenses, selectedMonth, selectedDay]);
 
   const myMemberIds = useMemo(() => {
     if (!user) return new Set<string>();
@@ -113,6 +123,90 @@ export function AnalysisView() {
   const maxMonthCents = Math.max(...monthlyTrend.map((m) => m.cents), 1);
   const totalCategoryCents = stats.categories.reduce((acc, c) => acc + c.cents, 0) || 1;
 
+  const csvEscape = (val: string) => `"${val.replace(/"/g, '""')}"`;
+
+  const handleDownloadCsv = () => {
+    if (monthFilteredExpenses.length === 0) {
+      showToast('No transactions to export for this filter', 'error');
+      return;
+    }
+
+    const headers = [
+      'Date',
+      'Group',
+      'Type',
+      'Title',
+      'Merchant',
+      'Category',
+      'Paid By',
+      'Currency',
+      'Total Amount',
+      'Your Share',
+      'Split Details',
+      'Notes',
+    ];
+
+    const rows = monthFilteredExpenses.map((exp) => {
+      const isIncome = exp.entryType === 'income';
+      const groupName = groupMap[exp.groupId] ?? '';
+      const payerName = memberMap[exp.paidByMemberId] ?? '';
+      const mySplit = exp.splits.find((s) => myMemberIds.has(s.memberId));
+      const yourShare = isIncome ? 0 : (mySplit?.amountCents ?? 0) / 100;
+      const splitDetails = isIncome
+        ? 'Received'
+        : exp.splits
+            .map((s) => `${memberMap[s.memberId] ?? '?'}: ${(s.amountCents / 100).toFixed(2)}`)
+            .join(' | ');
+
+      return [
+        exp.expenseDate,
+        groupName,
+        isIncome ? 'Received' : 'Bill',
+        exp.title,
+        exp.merchant ?? '',
+        exp.category,
+        payerName,
+        exp.currency,
+        (exp.amountCents / 100).toFixed(2),
+        yourShare.toFixed(2),
+        splitDetails,
+        exp.notes ?? '',
+      ]
+        .map((c) => csvEscape(String(c)))
+        .join(',');
+    });
+
+    const summaryRows = [
+      '',
+      [
+        'SUMMARY',
+        scope === 'group' ? (groupMap[activeGroupId ?? ''] ?? 'Group') : scope.toUpperCase(),
+        selectedDay || (selectedMonth === 'all' ? 'All months' : selectedMonth),
+        `Total Bills: ${(stats.totalGroupCents / 100).toFixed(2)}`,
+        `Your Share: ${(stats.myShareCents / 100).toFixed(2)}`,
+        `You Paid: ${(stats.myPaidCents / 100).toFixed(2)}`,
+        `Received: ${(stats.receivedCents / 100).toFixed(2)}`,
+      ]
+        .map((c) => csvEscape(String(c)))
+        .join(','),
+    ];
+
+    const csv = [headers.map(csvEscape).join(','), ...rows, ...summaryRows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const scopeSlug =
+      scope === 'group'
+        ? (groupMap[activeGroupId ?? ''] ?? 'group').toLowerCase().replace(/[^a-z0-9]+/g, '-')
+        : scope;
+    const periodSlug = selectedDay || (selectedMonth === 'all' ? 'all-time' : selectedMonth);
+    a.href = url;
+    a.download = `ledger-${scopeSlug}-${periodSlug}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Summary downloaded', 'success');
+  };
+
   return (
     <div className="space-y-5">
       {/* Scope & Month Controls */}
@@ -156,16 +250,50 @@ export function AnalysisView() {
           </button>
         </div>
 
-        <SelectSheet
-          value={selectedMonth}
-          onChange={setSelectedMonth}
-          title="Filter by month"
-          options={[
-            { value: 'all', label: 'All months' },
-            ...availableMonths.map((ym) => ({ value: ym, label: formatMonthLabel(ym) })),
-          ]}
-          triggerClassName="px-3 py-1.5 text-xs font-medium rounded-xl border border-stone-200 bg-white hover:border-stone-300"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <SelectSheet
+            value={selectedMonth}
+            onChange={(val) => {
+              setSelectedMonth(val);
+              setSelectedDay('');
+            }}
+            title="Filter by month"
+            options={[
+              { value: 'all', label: 'All months' },
+              ...availableMonths.map((ym) => ({ value: ym, label: formatMonthLabel(ym) })),
+            ]}
+            triggerClassName="px-3 py-1.5 text-xs font-medium rounded-xl border border-stone-200 bg-white hover:border-stone-300"
+          />
+
+          <div className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2 py-1">
+            <input
+              type="date"
+              value={selectedDay}
+              onChange={(e) => setSelectedDay(e.target.value)}
+              aria-label="Filter by day"
+              className="text-xs text-stone-700 bg-transparent focus:outline-none cursor-pointer"
+            />
+            {selectedDay && (
+              <button
+                type="button"
+                onClick={() => setSelectedDay('')}
+                className="p-0.5 text-stone-400 hover:text-stone-900 cursor-pointer"
+                title="Clear day filter"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleDownloadCsv}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 text-stone-50 text-xs font-medium hover:bg-stone-800 transition cursor-pointer"
+            title="Download detailed CSV summary"
+          >
+            <Download className="w-3.5 h-3.5" /> Export CSV
+          </button>
+        </div>
       </div>
 
       {/* KPI Cards */}
@@ -286,8 +414,10 @@ export function AnalysisView() {
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-sm font-semibold text-stone-900">
             Transactions{' '}
-            {selectedMonth !== 'all' && (
-              <span className="font-normal text-stone-400">· {formatMonthLabel(selectedMonth)}</span>
+            {(selectedDay || selectedMonth !== 'all') && (
+              <span className="font-normal text-stone-400">
+                · {selectedDay || formatMonthLabel(selectedMonth)}
+              </span>
             )}
           </h3>
           <span className="text-xs text-stone-400">{monthFilteredExpenses.length} entries</span>
