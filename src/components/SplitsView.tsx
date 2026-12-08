@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Pencil,
   Plus,
   RotateCcw,
   Trash2,
@@ -26,6 +27,7 @@ export function SplitsView() {
     updateMember,
     deleteMember,
     createGroup,
+    renameGroup,
     deleteGroup,
     recordSettlement,
     deleteSettlement,
@@ -36,6 +38,8 @@ export function SplitsView() {
   const [newMemberEmail, setNewMemberEmail] = useState('');
   const [newGroupName, setNewGroupName] = useState('');
   const [showNewGroup, setShowNewGroup] = useState(false);
+  const [renamingGroup, setRenamingGroup] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [customSettleKey, setCustomSettleKey] = useState<string | null>(null);
@@ -245,7 +249,62 @@ export function SplitsView() {
         <div className="flex items-center justify-between mb-3">
           <div>
             <h2 className="text-sm font-semibold text-stone-900">Balances &amp; Settlements</h2>
-            <p className="text-xs text-stone-500">{currentGroup.name}</p>
+            {!renamingGroup ? (
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <p className="text-xs text-stone-500">{currentGroup.name}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenameDraft(currentGroup.name);
+                    setRenamingGroup(true);
+                  }}
+                  className="p-0.5 rounded text-stone-400 hover:text-stone-900 cursor-pointer"
+                  title="Rename group"
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!renameDraft.trim()) return;
+                  setBusy(true);
+                  try {
+                    await renameGroup(currentGroup.id, renameDraft);
+                    setRenamingGroup(false);
+                    showToast('Group renamed', 'success');
+                  } catch (err) {
+                    showToast(getErrorMessage(err, 'Failed to rename group'), 'error');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="flex items-center gap-1.5 mt-1"
+              >
+                <input
+                  type="text"
+                  value={renameDraft}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  autoFocus
+                  className="px-2 py-0.5 text-xs rounded-lg border border-stone-200 bg-stone-50 focus:bg-white focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={busy || !renameDraft.trim()}
+                  className="px-2 py-0.5 rounded-lg bg-stone-900 text-stone-50 text-[11px] font-medium cursor-pointer disabled:opacity-40"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRenamingGroup(false)}
+                  className="px-1.5 py-0.5 text-[11px] text-stone-500 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </form>
+            )}
           </div>
           {simplified.length > 0 && (
             <button

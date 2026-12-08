@@ -77,6 +77,7 @@ interface LedgerContextValue {
   signUpWithPassword: (email: string, password: string, displayName: string) => Promise<void>;
   signOut: () => Promise<void>;
   createGroup: (name: string) => Promise<Group>;
+  renameGroup: (groupId: string, name: string) => Promise<void>;
   deleteGroup: (groupId: string) => Promise<void>;
   addMember: (groupId: string, name: string, email?: string) => Promise<GroupMember>;
   updateMember: (memberId: string, name: string, email?: string) => Promise<void>;
@@ -506,6 +507,29 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       createdBy: grp.created_by,
       createdAt: grp.created_at,
     };
+  };
+
+  const renameGroup = async (groupId: string, name: string): Promise<void> => {
+    const trimmed = name.trim();
+    if (!trimmed) throw new Error('Group name is required');
+
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      saveLocalState({
+        ...state,
+        groups: state.groups.map((g) => (g.id === groupId ? { ...g, name: trimmed } : g)),
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase) return;
+    const { error: updErr } = await supabase
+      .from('groups')
+      .update({ name: trimmed })
+      .eq('id', groupId);
+    if (updErr) throw updErr;
+    await refresh();
   };
 
   const deleteGroup = async (groupId: string): Promise<void> => {
@@ -1084,6 +1108,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         signUpWithPassword,
         signOut,
         createGroup,
+        renameGroup,
         deleteGroup,
         addMember,
         updateMember,
