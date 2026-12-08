@@ -16,8 +16,15 @@ export function computeMemberBalances(
 
   for (const exp of expenses) {
     if (exp.entryType === 'income') continue;
-    if (net[exp.paidByMemberId] === undefined) net[exp.paidByMemberId] = 0;
-    net[exp.paidByMemberId] += exp.amountCents;
+    if (exp.payers && exp.payers.length > 0) {
+      for (const p of exp.payers) {
+        if (net[p.memberId] === undefined) net[p.memberId] = 0;
+        net[p.memberId] += p.amountCents;
+      }
+    } else {
+      if (net[exp.paidByMemberId] === undefined) net[exp.paidByMemberId] = 0;
+      net[exp.paidByMemberId] += exp.amountCents;
+    }
 
     for (const split of exp.splits) {
       if (net[split.memberId] === undefined) net[split.memberId] = 0;

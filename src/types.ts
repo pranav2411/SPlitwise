@@ -54,6 +54,13 @@ export interface ExpenseSplit {
   percentage?: number | null;
 }
 
+export interface ExpensePayer {
+  id: string;
+  expenseId: string;
+  memberId: string;
+  amountCents: number;
+}
+
 export interface Expense {
   id: string;
   groupId: string;
@@ -66,6 +73,7 @@ export interface Expense {
   category: Category;
   expenseDate: string; // YYYY-MM-DD
   paidByMemberId: string;
+  payers?: ExpensePayer[];
   receiptPath?: string | null;
   receiptMime?: string | null;
   receiptUrl?: string | null; // resolved signed url or data url

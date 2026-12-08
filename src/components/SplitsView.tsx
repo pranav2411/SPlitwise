@@ -23,6 +23,7 @@ export function SplitsView() {
     settlements,
     activeGroupId,
     addMember,
+    updateMemberEmail,
     deleteMember,
     createGroup,
     recordSettlement,
@@ -38,6 +39,7 @@ export function SplitsView() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [customSettleKey, setCustomSettleKey] = useState<string | null>(null);
   const [customSettleAmount, setCustomSettleAmount] = useState('');
+  const [editingEmailMap, setEditingEmailMap] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   const currentGroup = groups.find((g) => g.id === activeGroupId) ?? groups[0];
@@ -368,11 +370,18 @@ export function SplitsView() {
             const net = balances[m.id] ?? 0;
             const isExpanded = expandedMemberId === m.id;
             const memberBills = groupExpenses.filter(
-              (e) => e.paidByMemberId === m.id || e.splits.some((s) => s.memberId === m.id)
+              (e) =>
+                e.paidByMemberId === m.id ||
+                e.payers?.some((p) => p.memberId === m.id) ||
+                e.splits.some((s) => s.memberId === m.id)
             );
-            const totalPaidCents = groupExpenses
-              .filter((e) => e.paidByMemberId === m.id)
-              .reduce((acc, e) => acc + e.amountCents, 0);
+            const totalPaidCents = groupExpenses.reduce((acc, e) => {
+              if (e.entryType === 'income') return acc;
+              if (e.payers && e.payers.length > 0) {
+                return acc + (e.payers.find((p) => p.memberId === m.id)?.amountCents ?? 0);
+              }
+              return acc + (e.paidByMemberId === m.id ? e.amountCents : 0);
+            }, 0);
             const totalShareCents = groupExpenses.reduce(
               (acc, e) =>
                 acc + (e.splits.find((s) => s.memberId === m.id)?.amountCents ?? 0),
@@ -436,7 +445,7 @@ export function SplitsView() {
 
                 {isExpanded && (
                   <div className="mt-3 ml-5 p-3 rounded-xl bg-stone-50 border border-stone-100 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex gap-4 text-stone-600">
                         <span>
                           Paid:{' '}
@@ -467,6 +476,38 @@ export function SplitsView() {
                         )}
                       </button>
                     </div>
+
+                    {!m.userId && (
+                      <div className="flex gap-1.5 pt-1">
+                        <input
+                          type="email"
+                          value={editingEmailMap[m.id] ?? m.email ?? ''}
+                          onChange={(e) =>
+                            setEditingEmailMap((prev) => ({ ...prev, [m.id]: e.target.value }))
+                          }
+                          placeholder="Friend's Gmail to sync in her app..."
+                          className="flex-1 px-2.5 py-1 text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            setBusy(true);
+                            try {
+                              await updateMemberEmail(m.id, editingEmailMap[m.id] ?? m.email ?? '');
+                              showToast('Email updated for sync', 'success');
+                            } catch (err) {
+                              showToast(getErrorMessage(err, 'Failed to update email'), 'error');
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-stone-900 text-stone-50 text-xs font-medium cursor-pointer disabled:opacity-40"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    )}
 
                     {memberBills.length === 0 ? (
                       <p className="text-xs text-stone-400">No bills shared yet.</p>

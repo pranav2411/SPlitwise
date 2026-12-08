@@ -174,6 +174,33 @@ create policy "Group members can manage expense splits"
     )
   );
 
+-- 5b. Expense Payers (supports multiple payers per bill)
+create table if not exists public.expense_payers (
+  id uuid primary key default gen_random_uuid(),
+  expense_id uuid not null references public.expenses(id) on delete cascade,
+  member_id uuid not null references public.group_members(id) on delete cascade,
+  amount_cents bigint not null check (amount_cents >= 0),
+  unique (expense_id, member_id)
+);
+
+alter table public.expense_payers enable row level security;
+
+drop policy if exists "Group members can manage expense payers" on public.expense_payers;
+create policy "Group members can manage expense payers"
+  on public.expense_payers for all
+  using (
+    exists (
+      select 1 from public.expenses e
+      where e.id = expense_id and public.is_group_member(e.group_id)
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.expenses e
+      where e.id = expense_id and public.is_group_member(e.group_id)
+    )
+  );
+
 -- 6. Settlements
 create table if not exists public.settlements (
   id uuid primary key default gen_random_uuid(),
@@ -268,6 +295,7 @@ grant select, insert, update, delete on table public.groups to authenticated;
 grant select, insert, update, delete on table public.group_members to authenticated;
 grant select, insert, update, delete on table public.expenses to authenticated;
 grant select, insert, update, delete on table public.expense_splits to authenticated;
+grant select, insert, update, delete on table public.expense_payers to authenticated;
 grant select, insert, update, delete on table public.settlements to authenticated;
 grant select, insert, update, delete on table public.savings_accounts to authenticated;
 grant select, insert, update, delete on table public.savings_transactions to authenticated;

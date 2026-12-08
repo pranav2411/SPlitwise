@@ -47,6 +47,8 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
   const [category, setCategory] = useState<Category>('Food & Dining');
   const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [paidByMemberId, setPaidByMemberId] = useState('');
+  const [multiPayer, setMultiPayer] = useState(false);
+  const [payerAmounts, setPayerAmounts] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
 
   const [splitMode, setSplitMode] = useState<SplitMode>('equal');
@@ -79,6 +81,17 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
       setCategory(expenseToEdit.category);
       setExpenseDate(expenseToEdit.expenseDate);
       setPaidByMemberId(expenseToEdit.paidByMemberId);
+      if (expenseToEdit.payers && expenseToEdit.payers.length > 1) {
+        setMultiPayer(true);
+        const pMap: Record<string, string> = {};
+        for (const p of expenseToEdit.payers) {
+          pMap[p.memberId] = String(p.amountCents / 100);
+        }
+        setPayerAmounts(pMap);
+      } else {
+        setMultiPayer(false);
+        setPayerAmounts({});
+      }
       setNotes(expenseToEdit.notes ?? '');
       setReceiptFile(null);
       setReceiptPreview(expenseToEdit.receiptUrl ?? null);
@@ -133,6 +146,8 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
       setReceiptFile(null);
       setReceiptPreview(null);
       setAiParsed(false);
+      setMultiPayer(false);
+      setPayerAmounts({});
       setSplitMode('equal');
       setExactAmounts({});
       setPercentages({});
@@ -254,12 +269,29 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
     const amountCents = toCents(amount);
     if (!title.trim()) return reportError('Please enter a bill title.');
     if (amountCents <= 0) return reportError('Please enter an amount greater than 0.');
-    if (!paidByMemberId) return reportError('Please select who paid.');
+
+    let primaryPayerId = paidByMemberId;
+    let payersPayload: Array<{ memberId: string; amountCents: number }> | undefined;
+
+    if (entryType === 'expense' && multiPayer) {
+      const entries = groupMembers
+        .map((m) => ({ memberId: m.id, amountCents: toCents(payerAmounts[m.id] || '0') }))
+        .filter((p) => p.amountCents > 0);
+      const paidSum = entries.reduce((acc, p) => acc + p.amountCents, 0);
+      if (entries.length === 0) return reportError('Enter how much each person paid.');
+      if (Math.abs(paidSum - amountCents) > 1) {
+        return reportError('Paid amounts must add up to the total bill.');
+      }
+      primaryPayerId = entries[0].memberId;
+      payersPayload = entries;
+    } else if (!primaryPayerId) {
+      return reportError('Please select who paid.');
+    }
 
     let splits: Array<{ memberId: string; amountCents: number; percentage?: number }> = [];
 
     if (entryType === 'income') {
-      splits = [{ memberId: paidByMemberId, amountCents }];
+      splits = [{ memberId: primaryPayerId, amountCents }];
     } else if (splitMode === 'equal') {
       if (selectedMemberIds.length === 0) return reportError('Select at least one person to split with.');
       splits = computeEqualSplits(amountCents, selectedMemberIds);
@@ -296,7 +328,8 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
         currency,
         category,
         expenseDate,
-        paidByMemberId,
+        paidByMemberId: primaryPayerId,
+        payers: payersPayload,
         splits,
         receiptFile,
         aiParsed,
@@ -507,18 +540,72 @@ export function AddBillModal({ open, onClose, expenseToEdit = null }: AddBillMod
             <div>
               <label className="block text-xs font-medium text-stone-600 mb-1">Paid by</label>
               <SelectSheet
-                value={paidByMemberId}
-                onChange={setPaidByMemberId}
+                value={multiPayer ? '__multiple__' : paidByMemberId}
+                onChange={(val) => {
+                  if (val === '__multiple__') {
+                    setMultiPayer(true);
+                  } else {
+                    setMultiPayer(false);
+                    setPaidByMemberId(val);
+                  }
+                }}
                 title="Who paid?"
-                options={groupMembers.map((m) => ({
-                  value: m.id,
-                  label: m.name,
-                  hint: !m.userId ? 'Guest' : undefined,
-                }))}
+                options={[
+                  ...groupMembers.map((m) => ({
+                    value: m.id,
+                    label: m.name,
+                    hint: !m.userId ? 'Guest' : undefined,
+                  })),
+                  ...(entryType === 'expense' && groupMembers.length > 1
+                    ? [{ value: '__multiple__', label: 'Multiple people', hint: 'Split who paid' }]
+                    : []),
+                ]}
                 triggerClassName="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white hover:border-stone-300"
               />
             </div>
           </div>
+
+          {entryType === 'expense' && multiPayer && (
+            <div className="p-3 rounded-xl bg-stone-50 border border-stone-200/70 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-stone-700">Paid by multiple people</span>
+                {totalCents > 0 && (
+                  <span className="text-stone-500 tabular-nums">
+                    {(() => {
+                      const sum = groupMembers.reduce(
+                        (acc, m) => acc + toCents(payerAmounts[m.id] || '0'),
+                        0
+                      );
+                      const diff = totalCents - sum;
+                      return diff === 0
+                        ? 'Matched'
+                        : diff > 0
+                          ? `${formatCents(diff, currency)} left`
+                          : `Over by ${formatCents(-diff, currency)}`;
+                    })()}
+                  </span>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                {groupMembers.map((m) => (
+                  <div key={m.id} className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-stone-800 truncate">{m.name}</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="0.00"
+                      value={payerAmounts[m.id] ?? ''}
+                      onChange={(e) =>
+                        setPayerAmounts((p) => ({ ...p, [m.id]: e.target.value }))
+                      }
+                      className="w-24 px-2.5 py-1 text-right text-xs rounded-lg border border-stone-200 bg-white focus:outline-none"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Title & Merchant */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

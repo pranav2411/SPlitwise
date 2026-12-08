@@ -14,7 +14,7 @@ function formatMonthLabel(ym: string): string {
 }
 
 export function AnalysisView() {
-  const { expenses, members, groups, user, activeGroupId, showToast } = useLedger();
+  const { expenses, settlements, members, groups, user, activeGroupId, showToast } = useLedger();
   const [scope, setScope] = useState<'group' | 'personal' | 'all'>('group');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [selectedDay, setSelectedDay] = useState<string>('');
@@ -59,6 +59,17 @@ export function AnalysisView() {
     });
   }, [scopedExpenses, selectedMonth, selectedDay]);
 
+  const filteredSettlements = useMemo(() => {
+    return settlements.filter((s) => {
+      if (scope === 'personal' && !personalGroupIds.has(s.groupId)) return false;
+      if (scope === 'group' && activeGroupId && s.groupId !== activeGroupId) return false;
+      const dateStr = s.settledAt.slice(0, 10);
+      if (selectedDay) return dateStr === selectedDay;
+      if (selectedMonth !== 'all') return dateStr.startsWith(selectedMonth);
+      return true;
+    });
+  }, [settlements, scope, activeGroupId, personalGroupIds, selectedMonth, selectedDay]);
+
   const myMemberIds = useMemo(() => {
     if (!user) return new Set<string>();
     return new Set(
@@ -75,6 +86,7 @@ export function AnalysisView() {
     let myShareCents = 0;
     let myPaidCents = 0;
     let receivedCents = 0;
+    let settledCents = 0;
     const byCategory: Record<string, number> = {};
 
     for (const exp of monthFilteredExpenses) {
@@ -85,7 +97,13 @@ export function AnalysisView() {
 
       totalGroupCents += exp.amountCents;
 
-      if (myMemberIds.has(exp.paidByMemberId)) {
+      if (exp.payers && exp.payers.length > 0) {
+        for (const p of exp.payers) {
+          if (myMemberIds.has(p.memberId)) {
+            myPaidCents += p.amountCents;
+          }
+        }
+      } else if (myMemberIds.has(exp.paidByMemberId)) {
         myPaidCents += exp.amountCents;
       }
 
@@ -97,12 +115,23 @@ export function AnalysisView() {
       byCategory[exp.category] = (byCategory[exp.category] ?? 0) + catAmount;
     }
 
+    for (const s of filteredSettlements) {
+      settledCents += s.amountCents;
+    }
+
     const categories = Object.entries(byCategory)
       .sort((a, b) => b[1] - a[1])
       .map(([name, cents]) => ({ name, cents }));
 
-    return { totalGroupCents, myShareCents, myPaidCents, receivedCents, categories };
-  }, [monthFilteredExpenses, myMemberIds]);
+    return {
+      totalGroupCents,
+      myShareCents,
+      myPaidCents,
+      receivedCents,
+      settledCents,
+      categories,
+    };
+  }, [monthFilteredExpenses, filteredSettlements, myMemberIds]);
 
   const monthlyTrend = useMemo(() => {
     const byMonth: Record<string, number> = {};
@@ -297,7 +326,7 @@ export function AnalysisView() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
         <div className="bg-white border border-stone-200/80 rounded-2xl p-3.5">
           <p className="text-[11px] text-stone-500">Your share</p>
           <p className="text-base sm:text-lg font-semibold tabular-nums text-stone-900 mt-1">
@@ -311,12 +340,18 @@ export function AnalysisView() {
           </p>
         </div>
         <div className="bg-white border border-stone-200/80 rounded-2xl p-3.5">
+          <p className="text-[11px] text-stone-500">Settled</p>
+          <p className="text-base sm:text-lg font-semibold tabular-nums text-stone-900 mt-1">
+            {formatCents(stats.settledCents, primaryCurrency)}
+          </p>
+        </div>
+        <div className="bg-white border border-stone-200/80 rounded-2xl p-3.5">
           <p className="text-[11px] text-stone-500">Received</p>
           <p className="text-base sm:text-lg font-semibold tabular-nums text-emerald-600 mt-1">
             +{formatCents(stats.receivedCents, primaryCurrency)}
           </p>
         </div>
-        <div className="bg-white border border-stone-200/80 rounded-2xl p-3.5">
+        <div className="bg-white border border-stone-200/80 rounded-2xl p-3.5 col-span-2 sm:col-span-1">
           <p className="text-[11px] text-stone-500">Total bills</p>
           <p className="text-base sm:text-lg font-semibold tabular-nums text-stone-900 mt-1">
             {formatCents(stats.totalGroupCents, primaryCurrency)}
@@ -429,7 +464,10 @@ export function AnalysisView() {
           <div className="divide-y divide-stone-100">
             {monthFilteredExpenses.map((exp) => {
               const isIncome = exp.entryType === 'income';
-              const payerName = memberMap[exp.paidByMemberId] ?? 'Someone';
+              const payerName =
+                exp.payers && exp.payers.length > 1
+                  ? exp.payers.map((p) => memberMap[p.memberId] ?? '?').join(', ')
+                  : (memberMap[exp.paidByMemberId] ?? 'Someone');
               const mySplit = exp.splits.find((s) => myMemberIds.has(s.memberId));
               return (
                 <div key={exp.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">

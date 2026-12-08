@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type {
   Category,
   EntryType,
@@ -35,6 +35,7 @@ export interface AddExpenseInput {
   category: Category;
   expenseDate: string;
   paidByMemberId: string;
+  payers?: Array<{ memberId: string; amountCents: number }>;
   splits: Array<{ memberId: string; amountCents: number; percentage?: number }>;
   receiptFile?: File | null;
   aiParsed?: boolean;
@@ -77,6 +78,7 @@ interface LedgerContextValue {
   signOut: () => Promise<void>;
   createGroup: (name: string) => Promise<Group>;
   addMember: (groupId: string, name: string, email?: string) => Promise<GroupMember>;
+  updateMemberEmail: (memberId: string, email: string) => Promise<void>;
   deleteMember: (memberId: string) => Promise<void>;
   addExpense: (input: AddExpenseInput) => Promise<void>;
   updateExpense: (expenseId: string, input: AddExpenseInput) => Promise<void>;
@@ -138,6 +140,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   const [savingsAccounts, setSavingsAccounts] = useState<SavingsAccount[]>([]);
   const [savingsTransactions, setSavingsTransactions] = useState<SavingsTransaction[]>([]);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
+  const cloudLoadPromiseRef = useRef<Promise<void> | null>(null);
 
   const loadDemo = useCallback(() => {
     const state = loadLocalState();
@@ -158,6 +161,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
 
   const loadCloudData = useCallback(async (uid: string, email: string, displayName: string) => {
     if (!supabase) return;
+    if (cloudLoadPromiseRef.current) {
+      return cloudLoadPromiseRef.current;
+    }
+
+    const run = async () => {
+    if (!supabase) return;
     setUser({ id: uid, email, displayName });
 
     // Ensure profile exists
@@ -176,7 +185,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         .is('user_id', null);
     }
 
-    const [grpRes, memRes, expRes, setRes, savAccRes, savTxRes] = await Promise.all([
+    const [grpRes, memRes, expRes, setRes, savAccRes, savTxRes, payersRes] = await Promise.all([
       supabase.from('groups').select('*').order('created_at', { ascending: true }),
       supabase.from('group_members').select('*').order('created_at', { ascending: true }),
       supabase
@@ -191,6 +200,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         .select('*')
         .order('tx_date', { ascending: false })
         .order('created_at', { ascending: false }),
+      supabase.from('expense_payers').select('*'),
     ]);
 
     const firstErr = grpRes.error || memRes.error || expRes.error || setRes.error;
@@ -278,6 +288,20 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
+    const payersMap: Record<string, Array<{ id: string; expenseId: string; memberId: string; amountCents: number }>> = {};
+    if (!payersRes.error) {
+      for (const p of payersRes.data ?? []) {
+        const eid = p.expense_id as string;
+        if (!payersMap[eid]) payersMap[eid] = [];
+        payersMap[eid].push({
+          id: p.id as string,
+          expenseId: eid,
+          memberId: p.member_id as string,
+          amountCents: Number(p.amount_cents),
+        });
+      }
+    }
+
     setGroups(loadedGroups);
     setExpenses(
       rawExpenses.map((e) => ({
@@ -292,6 +316,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         category: e.category,
         expenseDate: e.expense_date,
         paidByMemberId: e.paid_by_member_id,
+        payers: payersMap[e.id] ?? undefined,
         receiptPath: e.receipt_path,
         receiptMime: e.receipt_mime,
         receiptUrl: e.receipt_path ? signedUrlMap[e.receipt_path] ?? null : null,
@@ -348,6 +373,13 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       prev && loadedGroups.some((g) => g.id === prev) ? prev : (loadedGroups[0]?.id ?? null)
     );
     setLoading(false);
+    };
+
+    const p = run().finally(() => {
+      cloudLoadPromiseRef.current = null;
+    });
+    cloudLoadPromiseRef.current = p;
+    return p;
   }, []);
 
   const refresh = useCallback(async () => {
@@ -371,7 +403,10 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   }, [mode, loadDemo, loadCloudData]);
 
   useEffect(() => {
-    refresh();
+    if (mode === 'demo') {
+      loadDemo();
+      return;
+    }
     if (mode === 'cloud' && supabase) {
       const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
         if (!session?.user) {
@@ -380,6 +415,8 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
           setMembers([]);
           setExpenses([]);
           setSettlements([]);
+          setSavingsAccounts([]);
+          setSavingsTransactions([]);
           setLoading(false);
         } else {
           const metaName =
@@ -391,7 +428,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       });
       return () => sub.subscription.unsubscribe();
     }
-  }, [mode, refresh, loadCloudData]);
+  }, [mode, loadDemo, loadCloudData]);
 
   const signInWithPassword = async (email: string, password: string) => {
     if (!supabase) return;
@@ -512,6 +549,29 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
+  const updateMemberEmail = async (memberId: string, email: string): Promise<void> => {
+    const normalized = email.trim().toLowerCase() || null;
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      saveLocalState({
+        ...state,
+        members: state.members.map((m) =>
+          m.id === memberId ? { ...m, email: normalized } : m
+        ),
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase) return;
+    const { error: updErr } = await supabase
+      .from('group_members')
+      .update({ email: normalized })
+      .eq('id', memberId);
+    if (updErr) throw updErr;
+    await refresh();
+  };
+
   const addExpense = async (input: AddExpenseInput): Promise<void> => {
     if (mode === 'demo') {
       const state = loadLocalState();
@@ -537,6 +597,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         category: input.category,
         expenseDate: input.expenseDate,
         paidByMemberId: input.paidByMemberId,
+        payers: input.payers?.map((p) => ({
+          id: `pay-${crypto.randomUUID()}`,
+          expenseId,
+          memberId: p.memberId,
+          amountCents: p.amountCents,
+        })),
         receiptUrl,
         receiptMime,
         aiParsed: Boolean(input.aiParsed),
@@ -608,6 +674,16 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     const { error: splitErr } = await supabase.from('expense_splits').insert(splitRows);
     if (splitErr) throw splitErr;
 
+    if (input.payers && input.payers.length > 0) {
+      const payerRows = input.payers.map((p) => ({
+        expense_id: exp.id,
+        member_id: p.memberId,
+        amount_cents: p.amountCents,
+      }));
+      const { error: payerErr } = await supabase.from('expense_payers').insert(payerRows);
+      if (payerErr) throw payerErr;
+    }
+
     await refresh();
   };
 
@@ -636,6 +712,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         category: input.category,
         expenseDate: input.expenseDate,
         paidByMemberId: input.paidByMemberId,
+        payers: input.payers?.map((p) => ({
+          id: `pay-${crypto.randomUUID()}`,
+          expenseId,
+          memberId: p.memberId,
+          amountCents: p.amountCents,
+        })),
         receiptUrl,
         receiptMime,
         aiParsed: Boolean(input.aiParsed ?? existing.aiParsed),
@@ -702,6 +784,17 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     }));
     const { error: splitErr } = await supabase.from('expense_splits').insert(splitRows);
     if (splitErr) throw splitErr;
+
+    await supabase.from('expense_payers').delete().eq('expense_id', expenseId);
+    if (input.payers && input.payers.length > 0) {
+      const payerRows = input.payers.map((p) => ({
+        expense_id: expenseId,
+        member_id: p.memberId,
+        amount_cents: p.amountCents,
+      }));
+      const { error: payerErr } = await supabase.from('expense_payers').insert(payerRows);
+      if (payerErr) throw payerErr;
+    }
 
     await refresh();
   };
@@ -960,6 +1053,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         signOut,
         createGroup,
         addMember,
+        updateMemberEmail,
         deleteMember,
         addExpense,
         updateExpense,

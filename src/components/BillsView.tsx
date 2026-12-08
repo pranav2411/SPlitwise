@@ -157,7 +157,10 @@ export function BillsView({ onEditBill }: BillsViewProps) {
         <div className="bg-white border border-stone-200/80 rounded-2xl divide-y divide-stone-100 overflow-hidden">
           {paginated.map((exp) => {
             const isIncome = exp.entryType === 'income';
-            const payerName = memberMap[exp.paidByMemberId] ?? 'Someone';
+            const payerName =
+              exp.payers && exp.payers.length > 1
+                ? exp.payers.map((p) => memberMap[p.memberId] ?? '?').join(', ')
+                : (memberMap[exp.paidByMemberId] ?? 'Someone');
             const isPdf = exp.receiptMime?.includes('pdf');
             const splitCount = exp.splits.length;
             const splitLabel =
