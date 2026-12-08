@@ -77,6 +77,7 @@ interface LedgerContextValue {
   signUpWithPassword: (email: string, password: string, displayName: string) => Promise<void>;
   signOut: () => Promise<void>;
   createGroup: (name: string) => Promise<Group>;
+  deleteGroup: (groupId: string) => Promise<void>;
   addMember: (groupId: string, name: string, email?: string) => Promise<GroupMember>;
   updateMember: (memberId: string, name: string, email?: string) => Promise<void>;
   deleteMember: (memberId: string) => Promise<void>;
@@ -505,6 +506,30 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       createdBy: grp.created_by,
       createdAt: grp.created_at,
     };
+  };
+
+  const deleteGroup = async (groupId: string): Promise<void> => {
+    const hasExpenses = expenses.some((e) => e.groupId === groupId);
+    if (hasExpenses) {
+      throw new Error('Delete or move bills in this group before deleting it.');
+    }
+
+    if (mode === 'demo') {
+      const state = loadLocalState();
+      saveLocalState({
+        ...state,
+        groups: state.groups.filter((g) => g.id !== groupId),
+        members: state.members.filter((m) => m.groupId !== groupId),
+        settlements: state.settlements.filter((s) => s.groupId !== groupId),
+      });
+      loadDemo();
+      return;
+    }
+
+    if (!supabase) return;
+    const { error: delErr } = await supabase.from('groups').delete().eq('id', groupId);
+    if (delErr) throw delErr;
+    await refresh();
   };
 
   const addMember = async (
@@ -1059,6 +1084,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         signUpWithPassword,
         signOut,
         createGroup,
+        deleteGroup,
         addMember,
         updateMember,
         deleteMember,

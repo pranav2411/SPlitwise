@@ -26,6 +26,7 @@ export function SplitsView() {
     updateMember,
     deleteMember,
     createGroup,
+    deleteGroup,
     recordSettlement,
     deleteSettlement,
     showToast,
@@ -635,8 +636,30 @@ export function SplitsView() {
         </section>
       )}
 
-      {/* Create New Group */}
-      <div className="flex justify-end">
+      {/* Group Actions */}
+      <div className="flex items-center justify-between gap-3">
+        {groups.length > 1 && groupExpenses.length === 0 ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await deleteGroup(currentGroup.id);
+                showToast(`Deleted "${currentGroup.name}"`, 'success');
+              } catch (err) {
+                showToast(getErrorMessage(err, 'Failed to delete group'), 'error');
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-600 hover:text-rose-700 cursor-pointer disabled:opacity-40"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Delete empty group
+          </button>
+        ) : (
+          <span />
+        )}
         {!showNewGroup ? (
           <button
             type="button"
