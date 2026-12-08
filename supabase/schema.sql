@@ -57,7 +57,13 @@ as $$
   or exists (
     select 1 from public.group_members gm
     where gm.group_id = target_group_id
-      and (gm.user_id = auth.uid() or gm.email = (auth.jwt() ->> 'email'))
+      and (
+        gm.user_id = auth.uid()
+        or (
+          gm.email is not null
+          and lower(trim(gm.email)) = lower(trim(coalesce(auth.jwt() ->> 'email', '')))
+        )
+      )
   );
 $$;
 
@@ -247,6 +253,16 @@ create policy "Users can manage own savings transactions"
 
 -- 9. Explicit Schema & Table Grants (RLS still restricts row access)
 grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table
+  public.profiles,
+  public.groups,
+  public.group_members,
+  public.expenses,
+  public.expense_splits,
+  public.settlements,
+  public.savings_accounts,
+  public.savings_transactions
+to authenticated;
 grant select, insert, update, delete on table public.profiles to authenticated;
 grant select, insert, update, delete on table public.groups to authenticated;
 grant select, insert, update, delete on table public.group_members to authenticated;

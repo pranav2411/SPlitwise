@@ -163,9 +163,18 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     // Ensure profile exists
     await supabase.from('profiles').upsert({
       id: uid,
-      email,
+      email: email.trim().toLowerCase(),
       display_name: displayName,
     });
+
+    // Claim any invited group_members rows matching this email
+    if (email) {
+      await supabase
+        .from('group_members')
+        .update({ user_id: uid })
+        .ilike('email', email.trim())
+        .is('user_id', null);
+    }
 
     const [grpRes, memRes, expRes, setRes, savAccRes, savTxRes] = await Promise.all([
       supabase.from('groups').select('*').order('created_at', { ascending: true }),
@@ -475,7 +484,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         id: `mem-${crypto.randomUUID()}`,
         groupId,
         name: trimmed,
-        email: email?.trim() || null,
+        email: email?.trim().toLowerCase() || null,
       };
       saveLocalState({ ...state, members: [...state.members, member] });
       loadDemo();
@@ -488,7 +497,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       .insert({
         group_id: groupId,
         name: trimmed,
-        email: email?.trim() || null,
+        email: email?.trim().toLowerCase() || null,
       })
       .select()
       .single();
